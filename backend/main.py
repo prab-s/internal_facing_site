@@ -4777,10 +4777,13 @@ SERIES_PERFORMANCE_EXCLUDED_GROUP_NAMES = {
 SERIES_PERFORMANCE_COLUMN_LIMIT = 3
 
 PERFORMANCE_HEADER_ICONS = {
+    "mounting": '<path d="m2 11 10-9 10 9M5 8.3V22h5v-8h4v8h5V8.3M16 5.6V3h3v5.3"/>',
+    "discharge": '<path d="M12 2v20M2 12h20M9 5l3-3 3 3M9 19l3 3 3-3M5 9l-3 3 3 3M19 9l3 3-3 3"/>',
+    "fan": '<circle cx="12" cy="12" r="2"/><path d="M10.6 10.6C7 8 8 3 12 3c4 0 4 4 1.4 7.6M13.4 10.6C16 7 21 8 21 12c0 4-4 4-7.6 1.4M13.4 13.4C17 16 16 21 12 21c-4 0-4-4-1.4-7.6M10.6 13.4C8 17 3 16 3 12c0-4 4-4 7.6-1.4"/>',
     "model": '<path d="M12 3 20 7.5v9L12 21l-8-4.5v-9L12 3Z"/><path d="m4.5 7.8 7.5 4.3 7.5-4.3M12 12.1V21"/>',
     "rpm": '<path d="M4 13a8 8 0 1 1 16 0"/><path d="m12 13 4-4M8 19h8"/>',
     "pressure": '<path d="M4 14a8 8 0 1 1 16 0"/><path d="M12 14 15.5 9.5M8 19h8"/>',
-    "airflow": '<path d="M3 8h13M12 5l4 3-4 3M3 16h13M12 13l4 3-4 3"/>',
+    "airflow": '<path d="M2 8h12a3 3 0 1 0-3-3M2 12h17a3 3 0 1 0-3-3M2 16h12a3 3 0 1 1-3 3"/>',
     "power": '<path d="m13 2-8 11h6l-1 9 8-12h-6l1-8Z"/>',
     "flc": '<path d="M4 17h16M6 13h12M8 9h8M10 5h4"/>',
     "spec": '<path d="M5 4h14v16H5zM8 8h8M8 12h8M8 16h5"/>',
@@ -4789,6 +4792,8 @@ PERFORMANCE_HEADER_ICONS = {
 
 def _performance_header_icon_key(label: str) -> str:
     normalized = str(label or "").strip().casefold()
+    if "impeller" in normalized and "size" in normalized:
+        return "fan"
     if normalized == "model":
         return "model"
     if normalized == "rpm":
@@ -4797,7 +4802,11 @@ def _performance_header_icon_key(label: str) -> str:
         return "flc"
     if "pressure" in normalized:
         return "pressure"
-    if "airflow" in normalized or "flow" in normalized or "discharge" in normalized:
+    if "mounting" in normalized:
+        return "mounting"
+    if "discharge" in normalized:
+        return "discharge"
+    if "airflow" in normalized or "flow" in normalized:
         return "airflow"
     if "power" in normalized:
         return "power"
@@ -4936,6 +4945,7 @@ def _product_performance_ranges(product: Product) -> dict[str, str]:
     airflow_values: list[float] = []
     pressure_values: list[float] = []
     motor_power = ""
+    motor_power_supply = ""
     motor_flc = ""
     motor_rpm = ""
 
@@ -4951,7 +4961,9 @@ def _product_performance_ranges(product: Product) -> dict[str, str]:
             continue
         for parameter in group.parameters or []:
             parameter_name = str(parameter.parameter_name or "").strip().casefold()
-            if parameter_name == "power":
+            if parameter_name == "power supply":
+                motor_power_supply = format_parameter_value(parameter) or "—"
+            elif parameter_name == "power":
                 motor_power = format_parameter_value(parameter) or "—"
             elif parameter_name == "flc":
                 motor_flc = format_parameter_value(parameter) or "—"
@@ -4961,6 +4973,7 @@ def _product_performance_ranges(product: Product) -> dict[str, str]:
     return {
         "pressure_range": _format_range(pressure_values, "Pa"),
         "airflow_range": _format_range(airflow_values, "L/s"),
+        "power_supply": motor_power_supply or "—",
         "flc": motor_flc or "—",
         "power": motor_power or "—",
         "rpm": motor_rpm or "—",
@@ -4972,10 +4985,11 @@ def render_series_performance_table_rows(
     selected_columns: list[tuple[str, str, str]] | None = None,
     include_product_links: bool = False,
     include_rpm: bool = False,
+    include_power_supply: bool = False,
 ) -> str:
     ordered_products = sorted(series.products or [], key=lambda product: (product.model or "").lower())
     if not ordered_products:
-        column_count = 1 + int(include_rpm) + SERIES_PERFORMANCE_COLUMN_LIMIT + 4
+        column_count = 1 + int(include_rpm) + int(include_power_supply) + SERIES_PERFORMANCE_COLUMN_LIMIT + 4
         return f'<tr><td colspan="{column_count}" class="placeholder">No products are linked to this series yet.</td></tr>'
 
     candidate_columns = (selected_columns or _series_performance_candidate_columns(series))[:SERIES_PERFORMANCE_COLUMN_LIMIT]
@@ -5002,6 +5016,7 @@ def render_series_performance_table_rows(
             ],
             f"<td>{html.escape(ranges['pressure_range'])}</td>",
             f"<td>{html.escape(ranges['airflow_range'])}</td>",
+            *([f"<td>{html.escape(ranges['power_supply'])}</td>"] if include_power_supply else []),
             f"<td>{html.escape(ranges['flc'])}</td>",
             *([f"<td>{html.escape(ranges['rpm'])}</td>"] if include_rpm else []),
             f"<td>{html.escape(ranges['power'])}</td>",
@@ -5391,7 +5406,13 @@ def render_series_performance_table_html(series: Series, include_product_links: 
     else:
         performance_columns = _series_performance_candidate_columns(series)
 
-    performance_column_labels = [column[2] for column in performance_columns]
+    performance_column_labels = [
+        parameter_name
+        if group_name.casefold() == "main"
+        and parameter_name.casefold() in {"mounting style", "discharge type"}
+        else label
+        for group_name, parameter_name, label in performance_columns
+    ]
     while len(performance_column_labels) < SERIES_PERFORMANCE_COLUMN_LIMIT:
         performance_column_labels.append("—")
 
@@ -5400,6 +5421,7 @@ def render_series_performance_table_html(series: Series, include_product_links: 
         performance_columns,
         include_product_links=include_product_links,
         include_rpm=True,
+        include_power_supply=True,
     )
     return (
         '<div class="performance-table">'
@@ -5412,6 +5434,7 @@ def render_series_performance_table_html(series: Series, include_product_links: 
         )
         + '<col class="performance-table__col performance-table__col--pressure" />'
         + '<col class="performance-table__col performance-table__col--airflow" />'
+        + '<col class="performance-table__col performance-table__col--power-supply" />'
         + '<col class="performance-table__col performance-table__col--flc" />'
         + '<col class="performance-table__col performance-table__col--rpm" />'
         + '<col class="performance-table__col performance-table__col--power" />'
@@ -5421,6 +5444,7 @@ def render_series_performance_table_html(series: Series, include_product_links: 
         + "".join(_performance_header(label) for label in performance_column_labels)
         + _performance_header("Pressure Range", "pressure")
         + _performance_header("Airflow Range", "airflow")
+        + _performance_header("Power Supply", "power")
         + _performance_header("FLC", "flc")
         + _performance_header("RPM", "rpm")
         + _performance_header("Power", "power")
