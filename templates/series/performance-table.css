@@ -1,0 +1,46 @@
+/* Shared performance table layout: ten columns, matching the public catalogue. */
+.performance-table { width: 100%; }
+.performance-table .performance-table__table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  background: #fff;
+  font-size: 2.25mm;
+  line-height: 1.15;
+}
+.performance-table .performance-table__table th,
+.performance-table .performance-table__table td {
+  width: auto;
+  border: 0.25mm solid #d9dde0;
+  padding: 1mm 0.6mm;
+  text-align: center;
+  vertical-align: middle;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.performance-table .performance-table__table thead th {
+  background: #cf101d;
+  color: #fff;
+  font-weight: 700;
+}
+.performance-table .performance-table__table tbody td { color: #151a1e; }
+.performance-table .performance-table__table tbody tr:nth-child(even) td { background: #f4f5f5; }
+.performance-table__header-icon { display: block; height: 7mm; margin-bottom: 0.5mm; }
+.performance-table__header-icon svg {
+  width: 6mm;
+  height: 6mm;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.6;
+}
+.performance-table__header-label { display: block; }
+.performance-table .performance-table__col--model { width: 12%; }
+.performance-table .performance-table__col--spec { width: 10%; }
+.performance-table .performance-table__col--pressure,
+.performance-table .performance-table__col--airflow,
+.performance-table .performance-table__col--power-supply,
+.performance-table .performance-table__col--swl { width: 11%; }
+.performance-table .performance-table__col--rpm,
+.performance-table .performance-table__col--power { width: 7%; }

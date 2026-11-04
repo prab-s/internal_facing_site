@@ -1,8 +1,7 @@
-from urllib.parse import urlsplit
-
 import httpx
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import StreamingResponse
+from starlette.background import BackgroundTask
 
 from app.config import settings
 
@@ -35,25 +34,45 @@ async def proxy_public_media(request: Request, media_path: str):
     if query_string:
         backend_url = f"{backend_url}?{query_string}"
 
-    async with httpx.AsyncClient(timeout=settings.request_timeout_seconds, follow_redirects=True) as client:
+    client = httpx.AsyncClient(timeout=settings.request_timeout_seconds, follow_redirects=True)
+
+    async def close_upstream():
         try:
-            upstream = await client.get(backend_url)
-            upstream.raise_for_status()
-        except httpx.HTTPStatusError as exc:
-            status_code = exc.response.status_code
+            await upstream.aclose()
+        finally:
+            await client.aclose()
+
+    try:
+        upstream = await client.send(client.build_request("GET", backend_url), stream=True)
+        upstream.raise_for_status()
+    except httpx.HTTPStatusError as exc:
+        try:
+            await exc.response.aread()
             detail = exc.response.text.strip() or exc.response.reason_phrase or "Media request failed."
-            raise HTTPException(status_code=status_code, detail=detail) from exc
-        except httpx.HTTPError as exc:
-            raise HTTPException(status_code=502, detail="Unable to reach media backend.") from exc
+        finally:
+            await close_upstream()
+        raise HTTPException(status_code=exc.response.status_code, detail=detail) from exc
+    except httpx.HTTPError as exc:
+        await client.aclose()
+        raise HTTPException(status_code=502, detail="Unable to reach media backend.") from exc
 
     headers = {}
-    for header_name in ("content-type", "content-length", "cache-control", "content-disposition", "etag", "last-modified"):
+    headers["X-Accel-Buffering"] = "no"
+    for header_name in ("content-type", "content-length", "content-encoding", "cache-control", "content-disposition", "etag", "last-modified"):
         if upstream.headers.get(header_name):
             headers[header_name] = upstream.headers[header_name]
 
+    async def stream_body():
+        try:
+            async for chunk in upstream.aiter_raw():
+                yield chunk
+        finally:
+            await close_upstream()
+
     return StreamingResponse(
-        iter([upstream.content]),
+        stream_body(),
         status_code=upstream.status_code,
         media_type=upstream.headers.get("content-type"),
         headers=headers,
+        background=BackgroundTask(close_upstream),
     )

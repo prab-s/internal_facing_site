@@ -120,3 +120,22 @@ Use the project scripts for normal operation:
 ```
 
 Legacy wrappers remain available as `./backup_bundle.sh`, `./backup_data.sh`, `./restore_bundle.sh`, and `./restore_data.sh`.
+
+## Product and series images
+
+Uploads (including bulk and archive imports) are decoded with Pillow. Images with
+actual transparency are stored as PNG; opaque images are stored as progressive
+JPEG at quality 90. Main image dimensions are preserved, EXIF orientation is
+applied, and animated/multipage images use their first frame. Unreadable uploads
+are rejected. Originals are not retained. Install `backend/requirements.txt` using
+a Pillow build with the codecs needed by your uploads, including AVIF support.
+
+Application startup also converts existing product and series images, updates
+their database filenames, generates previews capped at 1600 pixels, and removes
+superseded files and old WebP previews. Conversion can be rerun: already
+progressive JPEGs and transparent PNGs are not recompressed. Missing files are
+logged; an undecodable existing file stops startup with its path in the error.
+
+Public media is streamed through the customer site without buffering the whole
+file. Image responses also disable buffering in reverse proxies that honor
+`X-Accel-Buffering`. Browsers control when progressive scans are painted.

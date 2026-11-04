@@ -47,6 +47,8 @@ from reportlab.lib.pagesizes import A4
 from reportlab.pdfgen import canvas
 from PIL import Image, ImageDraw, ImageFont, ImageFilter, ImageOps
 
+from backend.image_processing import atomic_write, convert_image, ensure_preview, preview_name
+
 from backend.database import (
     ActivitySessionLocal,
     DEFAULT_DATA_DIR,
@@ -179,7 +181,6 @@ JINJA_PATTERN = re.compile(r"(\{\{[\s\S]*?\}\}|\{%-?[\s\S]*?-?%\}|\{#.*?#\})")
 GRAPH_FILTER_GROUP_NAME = "__graph__"
 PRODUCT_IMAGES_DIR = Path(DEFAULT_DATA_DIR) / "product_images"
 PUBLIC_IMAGE_MAX_SIZE = 1600
-PUBLIC_IMAGE_QUALITY = 82
 SERIES_IMAGES_DIR = Path(DEFAULT_DATA_DIR) / "series_images"
 CMS_MEDIA_DIR = Path(DEFAULT_DATA_DIR) / "cms_media"
 PRODUCT_GRAPHS_DIR = Path(DEFAULT_DATA_DIR) / "product_graphs"
@@ -2576,6 +2577,7 @@ def bulk_import_process_payloads(
         if dry_run:
             report.created_product_images += 1
             return
+        image_bytes, file_name = prepare_catalogue_image(image_bytes, file_name)
         existing_image = next((image for image in product.product_images if image.file_name == file_name), None)
         if existing_image is None:
             existing_image = ProductImage(
@@ -2589,7 +2591,7 @@ def bulk_import_process_payloads(
             existing_image.sort_order = sort_order if sort_order is not None else existing_image.sort_order
         target_path = product_image_target_path(product.id, existing_image.file_name)
         target_path.parent.mkdir(parents=True, exist_ok=True)
-        target_path.write_bytes(image_bytes)
+        atomic_write(target_path, image_bytes)
         touched_products[product.id] = product
         report.created_product_images += 1
 
@@ -2597,6 +2599,7 @@ def bulk_import_process_payloads(
         if dry_run:
             report.created_series_images += 1
             return
+        image_bytes, file_name = prepare_catalogue_image(image_bytes, file_name)
         existing_image = next((image for image in series.series_images if image.file_name == file_name), None)
         if existing_image is None:
             existing_image = SeriesImage(
@@ -2610,7 +2613,7 @@ def bulk_import_process_payloads(
             existing_image.sort_order = sort_order if sort_order is not None else existing_image.sort_order
         target_path = series_image_target_path(series.id, existing_image.file_name)
         target_path.parent.mkdir(parents=True, exist_ok=True)
-        target_path.write_bytes(image_bytes)
+        atomic_write(target_path, image_bytes)
         touched_series[series.id] = series
         report.created_series_images += 1
 
@@ -3176,43 +3179,83 @@ def product_image_target_path(product_id: int, file_name: str) -> Path:
 
 
 def public_product_image_target_path(product_id: int, file_name: str) -> Path:
-    return product_image_target_path(product_id, f"{file_name}.webp")
+    return product_image_target_path(product_id, preview_name(file_name))
 
 
 def public_series_image_target_path(series_id: int, file_name: str) -> Path:
-    return series_image_target_path(series_id, f"{file_name}.webp")
+    return series_image_target_path(series_id, preview_name(file_name))
 
 
 def ensure_public_product_image_derivative(product_id: int, file_name: str) -> Path:
-    source_path = product_image_path(product_id, file_name)
-    target_path = public_product_image_target_path(product_id, file_name)
-    if not source_path.is_file():
-        return target_path
-    if target_path.is_file() and target_path.stat().st_mtime_ns >= source_path.stat().st_mtime_ns:
-        return target_path
-
-    target_path.parent.mkdir(parents=True, exist_ok=True)
-    with Image.open(source_path) as source:
-        image = source.convert("RGBA") if "A" in source.getbands() else source.convert("RGB")
-        image.thumbnail((PUBLIC_IMAGE_MAX_SIZE, PUBLIC_IMAGE_MAX_SIZE), Image.Resampling.LANCZOS)
-        image.save(target_path, format="WEBP", quality=PUBLIC_IMAGE_QUALITY, method=6)
-    return target_path
+    return ensure_preview(product_image_path(product_id, file_name),
+                          public_product_image_target_path(product_id, file_name), PUBLIC_IMAGE_MAX_SIZE)
 
 
 def ensure_public_series_image_derivative(series_id: int, file_name: str) -> Path:
-    source_path = series_image_path(series_id, file_name)
-    target_path = public_series_image_target_path(series_id, file_name)
-    if not source_path.is_file():
-        return target_path
-    if target_path.is_file() and target_path.stat().st_mtime_ns >= source_path.stat().st_mtime_ns:
-        return target_path
+    return ensure_preview(series_image_path(series_id, file_name),
+                          public_series_image_target_path(series_id, file_name), PUBLIC_IMAGE_MAX_SIZE)
 
-    target_path.parent.mkdir(parents=True, exist_ok=True)
-    with Image.open(source_path) as source:
-        image = source.convert("RGBA") if "A" in source.getbands() else source.convert("RGB")
-        image.thumbnail((PUBLIC_IMAGE_MAX_SIZE, PUBLIC_IMAGE_MAX_SIZE), Image.Resampling.LANCZOS)
-        image.save(target_path, format="WEBP", quality=PUBLIC_IMAGE_QUALITY, method=6)
-    return target_path
+
+def prepare_catalogue_image(contents: bytes, file_name: str) -> tuple[bytes, str]:
+    try:
+        converted, suffix = convert_image(contents)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return converted, str(Path(file_name).with_suffix(suffix))
+
+
+def migrate_catalogue_images():
+    """Normalize existing media before serving requests; safe to rerun on restart."""
+    converted_count = 0
+    with SessionLocal() as db:
+        for model, owner_field, resolve, target, preview in (
+            (ProductImage, "product_id", product_image_path, product_image_target_path, ensure_public_product_image_derivative),
+            (SeriesImage, "series_id", series_image_path, series_image_target_path, ensure_public_series_image_derivative),
+        ):
+            image_ids = [row[0] for row in db.query(model.id).all()]
+            for image_id in image_ids:
+                # Serialize concurrent application starts for this row. Locking
+                # and refreshing also avoids acting on a pre-migration filename.
+                image = db.query(model).filter(model.id == image_id).with_for_update().populate_existing().one()
+                owner_id = getattr(image, owner_field)
+                old_name = image.file_name
+                source = resolve(owner_id, old_name)
+                if not source.is_file():
+                    logger.warning("Catalogue image missing: %s", source)
+                    db.rollback()
+                    continue
+                original = source.read_bytes()
+                try:
+                    contents, suffix = convert_image(original)
+                except ValueError as exc:
+                    raise RuntimeError(f"Cannot convert catalogue image {source}: {exc}") from exc
+                new_name = old_name
+                if Path(old_name).suffix.lower() != suffix:
+                    new_name = f"{Path(old_name).stem}_converted_{image.id}{suffix}"
+                destination = target(owner_id, new_name)
+                changed = contents != original or destination != source
+                if changed:
+                    atomic_write(destination, contents)
+                image.file_name = new_name
+                preview(owner_id, new_name)
+                db.commit()
+                # Retire files only after the DB points at a valid replacement.
+                if source != destination:
+                    source.unlink(missing_ok=True)
+                for obsolete in (source.with_name(source.name + ".webp"),
+                                 target(owner_id, old_name + ".webp")):
+                    obsolete.unlink(missing_ok=True)
+                if old_name != new_name:
+                    target(owner_id, preview_name(old_name)).unlink(missing_ok=True)
+                converted_count += int(changed)
+        # Older rename/copy operations left previews under retired filenames.
+        # These double-extension WebP files are no longer referenced by rows.
+        for directory in (PRODUCT_IMAGES_DIR, SERIES_IMAGES_DIR):
+            for obsolete in directory.rglob("*.webp"):
+                if Path(obsolete.stem).suffix.lower() in {".jpg", ".jpeg", ".png", ".gif", ".bmp", ".tif", ".tiff", ".avif", ".webp"}:
+                    obsolete.unlink(missing_ok=True)
+    logger.info("Catalogue image migration: %d converted", converted_count)
+    return converted_count
 
 
 def series_image_target_path(series_id: int, file_name: str) -> Path:
@@ -4054,6 +4097,8 @@ def sync_product_image_files(product: Product):
     temp_paths = {}
 
     for image in ordered_images:
+        remove_file(public_product_image_target_path(product.id, image.file_name))
+        remove_file(product_image_target_path(product.id, image.file_name + ".webp"))
         current_path = product_image_path(product.id, image.file_name)
         if current_path.exists():
             temp_path = product_image_target_path(product.id, f"tmp_{image.id}_{Path(image.file_name).name}")
@@ -4073,6 +4118,7 @@ def sync_product_image_files(product: Product):
             temp_path.rename(final_path)
         image.file_name = final_name
         image.sort_order = index - 1
+        ensure_public_product_image_derivative(product.id, final_name)
 
 
 def sync_series_image_files(series: Series):
@@ -4080,6 +4126,8 @@ def sync_series_image_files(series: Series):
     temp_paths = {}
 
     for image in ordered_images:
+        remove_file(public_series_image_target_path(series.id, image.file_name))
+        remove_file(series_image_target_path(series.id, image.file_name + ".webp"))
         current_path = series_image_path(series.id, image.file_name)
         if current_path.exists():
             temp_path = series_image_target_path(series.id, f"tmp_{image.id}_{Path(image.file_name).name}")
@@ -4099,6 +4147,7 @@ def sync_series_image_files(series: Series):
             temp_path.rename(final_path)
         image.file_name = final_name
         image.sort_order = index - 1
+        ensure_public_series_image_derivative(series.id, final_name)
 
 
 DESCRIPTION_FIELDS = tuple(f"description{index}_html" for index in range(1, 11))
@@ -4777,6 +4826,7 @@ SERIES_PERFORMANCE_EXCLUDED_GROUP_NAMES = {
 SERIES_PERFORMANCE_COLUMN_LIMIT = 3
 
 PERFORMANCE_HEADER_ICONS = {
+    "sound": '<path d="M2 12h3l2-4 3 10 3-15 3 18 2-12 2 3h2"/>',
     "mounting": '<path d="m2 11 10-9 10 9M5 8.3V22h5v-8h4v8h5V8.3M16 5.6V3h3v5.3"/>',
     "discharge": '<path d="M12 2v20M2 12h20M9 5l3-3 3 3M9 19l3 3 3-3M5 9l-3 3 3 3M19 9l3 3-3 3"/>',
     "fan": '<circle cx="12" cy="12" r="2"/><path d="M10.6 10.6C7 8 8 3 12 3c4 0 4 4 1.4 7.6M13.4 10.6C16 7 21 8 21 12c0 4-4 4-7.6 1.4M13.4 13.4C17 16 16 21 12 21c-4 0-4-4-1.4-7.6M10.6 13.4C8 17 3 16 3 12c0-4 4-4 7.6-1.4"/>',
@@ -4970,7 +5020,20 @@ def _product_performance_ranges(product: Product) -> dict[str, str]:
             elif parameter_name == "speed":
                 motor_rpm = format_parameter_value(parameter) or "—"
 
+    swl_values: list[float] = []
+    for row in (getattr(product, "fan_acoustic_table", None) or {}).get("rows", []) or []:
+        for value in (row.get("sound_power_levels") or {}).values():
+            if value is None or isinstance(value, bool):
+                continue
+            try:
+                numeric_value = float(value)
+            except (TypeError, ValueError):
+                continue
+            if math.isfinite(numeric_value):
+                swl_values.append(numeric_value)
+
     return {
+        "swl_range": _format_range(swl_values, "dB", precision=2),
         "pressure_range": _format_range(pressure_values, "Pa"),
         "airflow_range": _format_range(airflow_values, "L/s"),
         "power_supply": motor_power_supply or "—",
@@ -4986,6 +5049,7 @@ def render_series_performance_table_rows(
     include_product_links: bool = False,
     include_rpm: bool = False,
     include_power_supply: bool = False,
+    replace_flc_with_swl: bool = False,
 ) -> str:
     ordered_products = sorted(series.products or [], key=lambda product: (product.model or "").lower())
     if not ordered_products:
@@ -5017,7 +5081,7 @@ def render_series_performance_table_rows(
             f"<td>{html.escape(ranges['pressure_range'])}</td>",
             f"<td>{html.escape(ranges['airflow_range'])}</td>",
             *([f"<td>{html.escape(ranges['power_supply'])}</td>"] if include_power_supply else []),
-            f"<td>{html.escape(ranges['flc'])}</td>",
+            f"<td>{html.escape(ranges['swl_range' if replace_flc_with_swl else 'flc'])}</td>",
             *([f"<td>{html.escape(ranges['rpm'])}</td>"] if include_rpm else []),
             f"<td>{html.escape(ranges['power'])}</td>",
         ]
@@ -5422,6 +5486,7 @@ def render_series_performance_table_html(series: Series, include_product_links: 
         include_product_links=include_product_links,
         include_rpm=True,
         include_power_supply=True,
+        replace_flc_with_swl=True,
     )
     return (
         '<div class="performance-table">'
@@ -5435,7 +5500,7 @@ def render_series_performance_table_html(series: Series, include_product_links: 
         + '<col class="performance-table__col performance-table__col--pressure" />'
         + '<col class="performance-table__col performance-table__col--airflow" />'
         + '<col class="performance-table__col performance-table__col--power-supply" />'
-        + '<col class="performance-table__col performance-table__col--flc" />'
+        + '<col class="performance-table__col performance-table__col--swl" />'
         + '<col class="performance-table__col performance-table__col--rpm" />'
         + '<col class="performance-table__col performance-table__col--power" />'
         + '</colgroup>'
@@ -5445,7 +5510,7 @@ def render_series_performance_table_html(series: Series, include_product_links: 
         + _performance_header("Pressure Range", "pressure")
         + _performance_header("Airflow Range", "airflow")
         + _performance_header("Power Supply", "power")
-        + _performance_header("FLC", "flc")
+        + _performance_header("SWL Range", "sound")
         + _performance_header("RPM", "rpm")
         + _performance_header("Power", "power")
         + "</tr></thead>"
@@ -5575,6 +5640,8 @@ def build_series_pdf_html(series: Series, temp_dir: Path) -> tuple[str, str]:
     stylesheet_path = resolve_template_stylesheet_path(template_definition, template_path)
     html_template = template_path.read_text(encoding="utf-8")
     stylesheet_text = stylesheet_path.read_text(encoding="utf-8") if stylesheet_path.is_file() else ""
+    performance_stylesheet_path = project_root / "templates" / "series" / "performance-table.css"
+    stylesheet_text += "\n" + performance_stylesheet_path.read_text(encoding="utf-8")
     html_template = inline_template_stylesheet(html_template, stylesheet_text)
 
     graph_uri = ""
@@ -9127,6 +9194,7 @@ async def parse_graph_data_upload(file: UploadFile = File(...)):
 def startup():
     ensure_auth_config()
     init_db()
+    migrate_catalogue_images()
     mark_interrupted_maintenance_jobs()
     ensure_bootstrap_admin()
     configuration = security_configuration()
@@ -12772,7 +12840,8 @@ async def upload_product_images(
 
     next_order = len(product.product_images)
     for upload in files:
-        suffix = os.path.splitext(upload.filename or "")[1].lower() or ".jpg"
+        contents, converted_name = prepare_catalogue_image(await upload.read(), upload.filename or "image.jpg")
+        suffix = Path(converted_name).suffix
         image = ProductImage(
             product_id=product_id,
             file_name=f"upload_{product_id}_{next_order}{suffix}",
@@ -12780,11 +12849,8 @@ async def upload_product_images(
         )
         db.add(image)
         db.flush()
-        contents = await upload.read()
         target_path = product_image_target_path(product_id, image.file_name)
-        target_path.parent.mkdir(parents=True, exist_ok=True)
-        with open(target_path, "wb") as output:
-            output.write(contents)
+        atomic_write(target_path, contents)
         ensure_public_product_image_derivative(product_id, image.file_name)
         next_order += 1
 
@@ -12808,6 +12874,8 @@ async def _bulk_upload_images(target_kind: str, target_id: int, files: list[Uplo
     if not files:
         raise HTTPException(400, "No files provided")
 
+    retired_paths = []
+
     if target_kind == "product":
         product = require_product(db, target_id)
         existing_images = list(product.product_images)
@@ -12816,8 +12884,9 @@ async def _bulk_upload_images(target_kind: str, target_id: int, files: list[Uplo
         overwritten_file_names: list[str] = []
         for index, upload in enumerate(files):
             file_name = _bulk_image_upload_name(upload, "product_image", target_id, index)
-            contents = await upload.read()
-            existing_image = next((image for image in existing_images if image.file_name == file_name), None)
+            original_name = file_name
+            contents, file_name = prepare_catalogue_image(await upload.read(), file_name)
+            existing_image = next((image for image in existing_images if image.file_name in {original_name, file_name}), None)
             if existing_image is None:
                 existing_image = ProductImage(
                     product_id=target_id,
@@ -12831,11 +12900,17 @@ async def _bulk_upload_images(target_kind: str, target_id: int, files: list[Uplo
                 file_names.append(file_name)
             else:
                 overwritten_file_names.append(file_name)
+                if existing_image.file_name != file_name:
+                    retired_paths.extend((product_image_target_path(target_id, existing_image.file_name),
+                                          public_product_image_target_path(target_id, existing_image.file_name)))
+                existing_image.file_name = file_name
             target_path = product_image_target_path(target_id, file_name)
             target_path.parent.mkdir(parents=True, exist_ok=True)
-            target_path.write_bytes(contents)
+            atomic_write(target_path, contents)
             ensure_public_product_image_derivative(target_id, file_name)
         db.commit()
+        for retired_path in retired_paths:
+            remove_file(retired_path)
         db.refresh(product)
         notify_public_catalogue_cache_refresh()
         return BulkImageImportResponse(
@@ -12855,8 +12930,9 @@ async def _bulk_upload_images(target_kind: str, target_id: int, files: list[Uplo
     overwritten_file_names = []
     for index, upload in enumerate(files):
         file_name = _bulk_image_upload_name(upload, "series_image", target_id, index)
-        contents = await upload.read()
-        existing_image = next((image for image in existing_images if image.file_name == file_name), None)
+        original_name = file_name
+        contents, file_name = prepare_catalogue_image(await upload.read(), file_name)
+        existing_image = next((image for image in existing_images if image.file_name in {original_name, file_name}), None)
         if existing_image is None:
             existing_image = SeriesImage(
                 series_id=target_id,
@@ -12870,11 +12946,17 @@ async def _bulk_upload_images(target_kind: str, target_id: int, files: list[Uplo
             file_names.append(file_name)
         else:
             overwritten_file_names.append(file_name)
+            if existing_image.file_name != file_name:
+                retired_paths.extend((series_image_target_path(target_id, existing_image.file_name),
+                                      public_series_image_target_path(target_id, existing_image.file_name)))
+            existing_image.file_name = file_name
         target_path = series_image_target_path(target_id, file_name)
         target_path.parent.mkdir(parents=True, exist_ok=True)
-        target_path.write_bytes(contents)
+        atomic_write(target_path, contents)
         ensure_public_series_image_derivative(target_id, file_name)
     db.commit()
+    for retired_path in retired_paths:
+        remove_file(retired_path)
     db.refresh(series)
     notify_public_catalogue_cache_refresh()
     return BulkImageImportResponse(
@@ -12961,7 +13043,8 @@ async def upload_series_images(
 
     next_order = len(series.series_images)
     for upload in files:
-        suffix = os.path.splitext(upload.filename or "")[1].lower() or ".jpg"
+        contents, converted_name = prepare_catalogue_image(await upload.read(), upload.filename or "image.jpg")
+        suffix = Path(converted_name).suffix
         image = SeriesImage(
             series_id=series_id,
             file_name=f"upload_{series_id}_{next_order}{suffix}",
@@ -12969,11 +13052,8 @@ async def upload_series_images(
         )
         db.add(image)
         db.flush()
-        contents = await upload.read()
         target_path = series_image_target_path(series_id, image.file_name)
-        target_path.parent.mkdir(parents=True, exist_ok=True)
-        with open(target_path, "wb") as output:
-            output.write(contents)
+        atomic_write(target_path, contents)
         ensure_public_series_image_derivative(series_id, image.file_name)
         next_order += 1
 
@@ -13151,7 +13231,7 @@ def serve_product_image(product_id: int, file_name: str):
     file_path = product_image_path(product_id, file_name)
     if not file_path.is_file():
         raise HTTPException(status_code=404, detail="Product image not found")
-    return FileResponse(file_path)
+    return FileResponse(file_path, headers={"X-Accel-Buffering": "no"})
 
 
 @app.get("/api/media/series_images/{series_id}/{file_name:path}", dependencies=[Depends(get_current_user)], tags=["Media"])
@@ -13159,7 +13239,7 @@ def serve_series_image(series_id: int, file_name: str):
     file_path = series_image_path(series_id, file_name)
     if not file_path.is_file():
         raise HTTPException(status_code=404, detail="Series image not found")
-    return FileResponse(file_path)
+    return FileResponse(file_path, headers={"X-Accel-Buffering": "no"})
 
 
 @app.get("/api/media/product_graphs/{file_name}", dependencies=[Depends(get_current_user)], tags=["Media"])
@@ -13222,13 +13302,15 @@ def serve_series_pdf(file_name: str):
     description="Public product image endpoint intended for rendered customer-facing pages.",
 )
 def serve_cms_product_image(product_id: int, file_name: str):
-    if file_name.lower().endswith(".webp"):
+    if file_name.lower().endswith((".preview.jpg", ".preview.png")):
+        file_path = ensure_public_product_image_derivative(product_id, file_name[:-12])
+    elif file_name.lower().endswith(".webp"):
         file_path = ensure_public_product_image_derivative(product_id, file_name[:-5])
     else:
         file_path = product_image_path(product_id, file_name)
     if not file_path.is_file():
         raise HTTPException(status_code=404, detail="Product image not found")
-    return FileResponse(file_path)
+    return FileResponse(file_path, headers={"X-Accel-Buffering": "no"})
 
 
 @app.get(
@@ -13238,13 +13320,15 @@ def serve_cms_product_image(product_id: int, file_name: str):
     description="Public series image endpoint intended for rendered customer-facing pages.",
 )
 def serve_cms_series_image(series_id: int, file_name: str):
-    if file_name.lower().endswith(".webp"):
+    if file_name.lower().endswith((".preview.jpg", ".preview.png")):
+        file_path = ensure_public_series_image_derivative(series_id, file_name[:-12])
+    elif file_name.lower().endswith(".webp"):
         file_path = ensure_public_series_image_derivative(series_id, file_name[:-5])
     else:
         file_path = series_image_path(series_id, file_name)
     if not file_path.is_file():
         raise HTTPException(status_code=404, detail="Series image not found")
-    return FileResponse(file_path)
+    return FileResponse(file_path, headers={"X-Accel-Buffering": "no"})
 
 
 @app.get(

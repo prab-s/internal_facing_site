@@ -12,6 +12,7 @@ import html
 from sqlalchemy import Boolean, Column, DateTime, Float, ForeignKey, Integer, JSON, String, Text, func
 from sqlalchemy.orm import relationship
 
+from backend.image_processing import preview_name
 from backend.database import Base
 from backend.timezone import file_mtime_milliseconds
 
@@ -1034,7 +1035,7 @@ class ProductImage(Base):
         source_path = base_dir / f"product_{self.product_id}" / self.file_name
         if not source_path.is_file():
             source_path = base_dir / self.file_name
-        derivative_name = f"{self.file_name}.webp"
+        derivative_name = preview_name(self.file_name)
         derivative_path = base_dir / f"product_{self.product_id}" / derivative_name
         version = file_mtime_milliseconds(derivative_path) or file_mtime_milliseconds(source_path)
         return (
@@ -1075,7 +1076,7 @@ class SeriesImage(Base):
         source_path = base_dir / f"series_{self.series_id}" / self.file_name
         if not source_path.is_file():
             source_path = base_dir / self.file_name
-        derivative_name = f"{self.file_name}.webp"
+        derivative_name = preview_name(self.file_name)
         derivative_path = base_dir / f"series_{self.series_id}" / derivative_name
         version = file_mtime_milliseconds(derivative_path) or file_mtime_milliseconds(source_path)
         return (
