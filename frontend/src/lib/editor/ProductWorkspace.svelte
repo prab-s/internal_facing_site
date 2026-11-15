@@ -342,8 +342,8 @@
     if (preferredTemplateId && availableTemplateIds.has(preferredTemplateId)) {
       return preferredTemplateId;
     }
-    if (availableTemplateIds.has("product-default")) {
-      return "product-default";
+    if (availableTemplateIds.has("product-final-1")) {
+      return "product-final-1";
     }
     return preferredTemplateId || "";
   }

@@ -191,7 +191,7 @@
     return templateLabel(
       'product',
       product?.printed_template_id,
-      product?.template_id || product?.online_template_id || 'product-default'
+      product?.template_id || product?.online_template_id || 'product-final-1'
     );
   }
 
@@ -203,7 +203,7 @@
     return templateLabel(
       'series',
       series?.printed_template_id,
-      series?.template_id || series?.online_template_id || 'series-default'
+      series?.template_id || series?.online_template_id || 'series-final-1'
     );
   }
 

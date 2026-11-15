@@ -1,7 +1,55 @@
 #!/usr/bin/env bash
-set -e
+set -Ee -o pipefail
 
 cd "$(dirname "$0")"
+
+CURRENT_STEP="Loading deployment configuration"
+DEPLOYMENT_INTERRUPTED=false
+FAILURE_DETAIL=""
+DEPLOYMENT_WARNINGS=()
+finish_deployment() {
+  local result=$?
+  trap - EXIT ERR
+  set +e
+  if declare -F stop_compose_monitor >/dev/null; then
+    stop_compose_monitor
+  fi
+  if (( result != 0 )); then
+    if declare -F log_container_snapshot >/dev/null; then
+      log_container_snapshot "Containers at failure"
+    fi
+    echo >&2
+    echo "========== REDEPLOYMENT FAILED ==========" >&2
+    echo "Failed step: ${CURRENT_STEP}" >&2
+    echo "Exit code: ${result}" >&2
+    [[ -z "$FAILURE_DETAIL" ]] || echo "$FAILURE_DETAIL" >&2
+    if [[ "$DEPLOYMENT_INTERRUPTED" == true ]]; then
+      echo "The previous stack has been stopped. Production may be offline or only partly started." >&2
+    else
+      echo "This attempt has not stopped the existing production containers or refreshed their templates." >&2
+    fi
+    echo "Resolve the error above, then rerun ./redeploy.sh." >&2
+    echo "========================================" >&2
+  else
+    echo
+    echo "========== REDEPLOYMENT SUCCEEDED =========="
+    echo "Internal API: ${HEALTH_URL}"
+    if [[ "$catalogue_profile_enabled" == true ]]; then
+      echo "Customer-facing site: ${PUBLIC_HEALTH_URL}"
+    else
+      echo "Customer-facing site: disabled (catalogue profile is not enabled)"
+    fi
+  fi
+  if (( ${#DEPLOYMENT_WARNINGS[@]} > 0 )); then
+    echo "Deployment warnings:"
+    printf '  - %s\n' "${DEPLOYMENT_WARNINGS[@]}"
+  fi
+  exit "$result"
+}
+trap finish_deployment EXIT
+trap 'FAILURE_DETAIL="A command failed at redeploy.sh line ${LINENO}. See its error output above."' ERR
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 ENV_FILE="${ENV_FILE:-.env.deploy}"
 if [[ -f "$ENV_FILE" ]]; then
@@ -40,6 +88,7 @@ timestamp() {
 }
 
 log_step() {
+  CURRENT_STEP="$1"
   echo
   echo "[$(timestamp)] ==> $1"
 }
@@ -70,7 +119,8 @@ fail_if_placeholder() {
   local name="$1"
   local value="$2"
   if [[ -z "$value" ]] || [[ "$value" == replace_with_* ]] || [[ "$value" == long_random_* ]]; then
-    echo "Environment variable ${name} still looks like a placeholder in ${ENV_FILE}."
+    FAILURE_DETAIL="Environment variable ${name} is missing or still looks like a placeholder in ${ENV_FILE}."
+    echo "$FAILURE_DETAIL" >&2
     exit 1
   fi
 }
@@ -154,77 +204,29 @@ seed_app_data_volume_if_needed() {
 }
 
 refresh_templates_volume_from_image() {
-  local template_dirs=(product series product_type)
-  local shared_assets=(
-    vent-tech-customer_site_logo.png
-    vent-tech-customer_site_logo_grey_bg.png
-    white_Vent-tech_logo_transparent_2.png
-    Red_white_Vent-tech_logo_transparent.png
-  )
-
   if ! ${PODMAN_BIN} volume inspect "${APP_TEMPLATES_VOLUME}" >/dev/null 2>&1; then
     ${PODMAN_BIN} volume create "${APP_TEMPLATES_VOLUME}" >/dev/null
   fi
 
   echo "[$(timestamp)] Refreshing the PROD template volume from the built app image..."
   ${PODMAN_BIN} run --rm -v "${APP_TEMPLATES_VOLUME}:/target:Z" "${ALPINE_IMAGE}" sh -lc 'rm -rf /target/* /target/.[!.]* /target/..?* 2>/dev/null || true'
-  ${PODMAN_BIN} run --rm "${APP_IMAGE}" sh -lc "tar -C /app/templates -cf - ${template_dirs[*]} registry.json ${shared_assets[*]}" | ${PODMAN_BIN} run --rm -i -v "${APP_TEMPLATES_VOLUME}:/target:Z" "${ALPINE_IMAGE}" tar -xf - -C /target
+  ${PODMAN_BIN} run --rm "${APP_IMAGE}" sh -lc "tar -C /app/templates -cf - ." | ${PODMAN_BIN} run --rm -i -v "${APP_TEMPLATES_VOLUME}:/target:Z" "${ALPINE_IMAGE}" tar -xf - -C /target
 }
 
-verify_template_volume_assets() {
-  local required_assets=(
-    "product/default/template.html"
-    "product/default/template.css"
-  )
-  local shared_logo_assets=(
-    "vent-tech-customer_site_logo.png"
-    "vent-tech-customer_site_logo_grey_bg.png"
-    "white_Vent-tech_logo_transparent_2.png"
-    "Red_white_Vent-tech_logo_transparent.png"
-  )
-  local missing=()
-  local asset
-
-  for asset in "${required_assets[@]}"; do
-    if ! ${PODMAN_BIN} run --rm -v "${APP_TEMPLATES_VOLUME}:/target:Z" "${ALPINE_IMAGE}" sh -lc "test -f /target/${asset}"; then
-      missing+=("$asset")
-    fi
-  done
-
-  for asset in "${shared_logo_assets[@]}"; do
-    if ! ${PODMAN_BIN} run --rm -v "${APP_TEMPLATES_VOLUME}:/target:Z" "${ALPINE_IMAGE}" sh -lc "test -f /target/${asset}"; then
-      missing+=("$asset")
-    fi
-  done
-
-  if [[ "${#missing[@]}" -gt 0 ]]; then
-    echo "[$(timestamp)] Template volume is missing required asset(s):"
-    for asset in "${missing[@]}"; do
-      echo "  - ${asset}"
-    done
-    echo "[$(timestamp)] Check that the shared logos are saved in the repo checkout before redeploying."
+verify_template_assets() {
+  local target="$1"
+  local output
+  local mounts=()
+  if [[ "$target" == volume ]]; then
+    mounts=(-v "${APP_TEMPLATES_VOLUME}:/app/templates:ro,Z")
+  fi
+  if output="$(${PODMAN_BIN} run --rm -i "${mounts[@]}" "${APP_IMAGE}" python - /app/templates < scripts/validate_deploy_templates.py 2>&1)"; then
+    echo "$output"
+  else
+    FAILURE_DETAIL="$output"
+    echo "$output" >&2
     exit 1
   fi
-}
-
-report_template_volume_assets() {
-  echo "[$(timestamp)] Template volume contents for product/default:"
-  ${PODMAN_BIN} run --rm -v "${APP_TEMPLATES_VOLUME}:/target:Z" "${ALPINE_IMAGE}" sh -lc '
-    for path in \
-      /target/product/default/template.html \
-      /target/product/default/template.css \
-      /target/vent-tech-customer_site_logo.png \
-      /target/vent-tech-customer_site_logo_grey_bg.png \
-      /target/white_Vent-tech_logo_transparent_2.png \
-      /target/Red_white_Vent-tech_logo_transparent.png
-    do
-      if [ -f "$path" ]; then
-        printf "  - %s\n" "${path#/target/}"
-      else
-        printf "  - MISSING %s\n" "${path#/target/}"
-      fi
-    done
-  '
 }
 
 stop_legacy_public_service() {
@@ -370,8 +372,7 @@ start_log_follower() {
     while [[ ! -f "$stop_file" ]]; do
       if ${PODMAN_BIN} container exists "$container_name" >/dev/null 2>&1; then
         echo "[$(timestamp)] Following logs for ${container_name}"
-        ${PODMAN_BIN} logs --since=0 --follow "$container_name" || true
-        break
+        exec ${PODMAN_BIN} logs --since=0 --follow "$container_name"
       fi
       sleep 1
     done
@@ -381,6 +382,7 @@ start_log_follower() {
 
 start_compose_monitor() {
   COMPOSE_MONITOR_STOP_FILE="$(mktemp)"
+  rm -f "$COMPOSE_MONITOR_STOP_FILE"
   start_log_follower fan-graphs-postgres "$COMPOSE_MONITOR_STOP_FILE"
   start_log_follower fan-graphs-app "$COMPOSE_MONITOR_STOP_FILE"
   start_log_follower vent-tech-catalogue "$COMPOSE_MONITOR_STOP_FILE"
@@ -399,6 +401,7 @@ stop_compose_monitor() {
     touch "$COMPOSE_MONITOR_STOP_FILE"
   fi
   for pid in "${COMPOSE_LOG_FOLLOW_PIDS[@]:-}"; do
+    kill "$pid" 2>/dev/null || true
     wait "$pid" 2>/dev/null || true
   done
   COMPOSE_LOG_FOLLOW_PIDS=()
@@ -412,11 +415,6 @@ stop_compose_monitor() {
   COMPOSE_MONITOR_PID=""
 }
 
-cleanup() {
-  stop_compose_monitor
-}
-
-trap cleanup EXIT
 
 compose_build_with_retry() {
   local attempt=1
@@ -440,16 +438,51 @@ compose_build_with_retry() {
 
 remove_if_exists() {
   local container_name="$1"
+  local output result exists_result
   if ${PODMAN_BIN} container exists "$container_name" >/dev/null 2>&1; then
     echo "[$(timestamp)] Removing existing container ${container_name}..."
-    ${PODMAN_BIN} rm -f "$container_name" >/dev/null 2>&1 || true
+    if output="$(${PODMAN_BIN} rm -f "$container_name" 2>&1)"; then
+      return 0
+    else
+      result=$?
+    fi
+    echo "$output" >&2
+    # Ubuntu's pasta AppArmor profile may reject SIGTERM after Podman has
+    # already removed the container. Continue only for this exact condition
+    # and only when Podman explicitly confirms the container no longer exists.
+    if [[ "$output" == *"rootless netns: kill network process: permission denied"* ]]; then
+      if ${PODMAN_BIN} container exists "$container_name" >/dev/null 2>&1; then
+        exists_result=0
+      else
+        exists_result=$?
+      fi
+      if [[ "$exists_result" == 1 ]]; then
+        DEPLOYMENT_WARNINGS+=("${container_name} was removed, but Podman reported an AppArmor/pasta network cleanup error. Host policy still needs repair.")
+        echo "WARNING: Container removal confirmed; continuing despite the network cleanup error." >&2
+        return 0
+      fi
+    fi
+    FAILURE_DETAIL="Could not confirm safe removal of ${container_name}: ${output}"
+    exit "$result"
   fi
 }
 
 echo "[$(timestamp)] Starting redeploy"
-stop_legacy_public_service
+log_step "Building images with compose before stopping production"
+compose_build_with_retry
+log_step_done
+
+log_step "Validating templates in the built app image"
+verify_template_assets image
+log_step_done
+
 log_step "Checking whether the app data volume needs seeding"
 seed_app_data_volume_if_needed
+log_step_done
+
+log_step "Stopping the previous production stack"
+DEPLOYMENT_INTERRUPTED=true
+stop_legacy_public_service
 log_step_done
 
 log_step "Removing any existing app containers"
@@ -459,17 +492,12 @@ remove_if_exists fan-graphs-postgres
 log_step_done
 
 log_step "Bringing the old compose stack down"
-${COMPOSE_BIN} "${COMPOSE_ARGS[@]}" "${COMPOSE_VERBOSE_ARGS[@]}" down --remove-orphans || true
-log_step_done
-
-log_step "Building images with compose"
-compose_build_with_retry
+${COMPOSE_BIN} "${COMPOSE_ARGS[@]}" "${COMPOSE_VERBOSE_ARGS[@]}" down --remove-orphans
 log_step_done
 
 log_step "Refreshing the template volume"
 refresh_templates_volume_from_image
-verify_template_volume_assets
-report_template_volume_assets
+verify_template_assets volume
 log_step_done
 
 log_step "Pruning dangling images"
@@ -526,9 +554,3 @@ fi
 
 stop_compose_monitor
 log_container_snapshot "Container snapshot after compose up"
-
-echo
-echo "internal-facing is up:"
-echo "  https://p2.bitrep.nz"
-echo "customer-facing is up:"
-echo "  ${PUBLIC_HEALTH_URL}"

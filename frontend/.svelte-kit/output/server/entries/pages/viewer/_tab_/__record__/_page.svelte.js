@@ -108,13 +108,13 @@ function _page($$renderer, $$props) {
       return "Default";
     }
     function productPdfTemplateLabel(product) {
-      return templateLabel("product", product?.printed_template_id, product?.template_id || product?.online_template_id || "product-default");
+      return templateLabel("product", product?.printed_template_id, product?.template_id || product?.online_template_id || "product-final-1");
     }
     function productTypePdfTemplateLabel(productType) {
       return templateLabel("product_type", productType?.product_type_template_id, "product_type-default");
     }
     function seriesPdfTemplateLabel(series) {
-      return templateLabel("series", series?.printed_template_id, series?.template_id || series?.online_template_id || "series-default");
+      return templateLabel("series", series?.printed_template_id, series?.template_id || series?.online_template_id || "series-final-1");
     }
     function productTypePdfPreviewUrl(productType) {
       if (!productType?.product_type_pdf_url) return "";

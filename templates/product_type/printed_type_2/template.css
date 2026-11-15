@@ -231,22 +231,30 @@ body.printed-type-2-template {
   min-height: 20mm;
   margin: 0 -7mm 4mm;
   padding: 3mm 18mm;
+  display: flex;
+  align-items: center;
+  gap: 10mm;
   color: #fff;
   background:
     linear-gradient(rgba(138, 12, 20, 0.96), rgba(198, 28, 36, 0.96)),
     linear-gradient(90deg, #5a0a0f, #f04c5b);
 }
 
-.contact-page__logo {
-  font-size: 4mm;
-  font-weight: 900;
-  letter-spacing: 0.04em;
+.contact-page__logo,
+.contents-page__logo {
+  display: block;
+  width: 68mm;
+  height: auto;
+  max-height: 14mm;
+  flex: 0 0 68mm;
+  object-fit: contain;
 }
 
 .contact-page__header h1 {
-  margin: 0.5mm 0 0;
+  margin: 0;
   font-size: 7mm;
   line-height: 1;
+  white-space: nowrap;
 }
 
 .contact-intro {
@@ -412,10 +420,11 @@ body.printed-type-2-template {
 .contents-page__header {
   min-height: 22mm;
   margin: 0 -7mm 6mm;
-  padding: 4mm 17mm;
+  padding: 4mm 18mm;
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-start;
+  gap: 10mm;
   color: #fff;
   background:
     linear-gradient(rgba(138, 12, 20, 0.96), rgba(198, 28, 36, 0.96)),
@@ -434,9 +443,10 @@ body.printed-type-2-template {
 }
 
 .contents-page__header h1 {
-  margin: 0mm 10mm;
+  margin: 0;
   font-size: 8mm;
   line-height: 1;
+  white-space: nowrap;
 }
 
 .contents-page__icon {

@@ -3030,6 +3030,19 @@ def resolve_template_stylesheet_path(template_definition: dict, template_path: P
     return candidate_paths[0] if candidate_paths else None
 
 
+def load_pdf_template_stylesheet(stylesheet_path: Path | None) -> str:
+    """Embed the bundled font so temporary PDF documents need no font URL access."""
+    if stylesheet_path is None or not stylesheet_path.is_file():
+        return ""
+    stylesheet_text = stylesheet_path.read_text(encoding="utf-8")
+    font_reference = 'url("../../fonts/RobotoCondensed.ttf")'
+    if font_reference in stylesheet_text:
+        font_path = stylesheet_path.parent / "../../fonts/RobotoCondensed.ttf"
+        font_data = base64.b64encode(font_path.read_bytes()).decode("ascii")
+        stylesheet_text = stylesheet_text.replace(font_reference, f'url("data:font/ttf;base64,{font_data}")')
+    return stylesheet_text
+
+
 def inline_template_stylesheet(html_template: str, stylesheet_text: str) -> str:
     replacement = f"<style>\n{stylesheet_text}\n</style>"
     pattern = re.compile(
@@ -3851,7 +3864,9 @@ def stamp_pdf_file(input_path: Path, output_path: Path, page_decorations: list[d
     started = time.perf_counter()
     reader = PdfReader(str(input_path))
     writer = PdfWriter()
-    for index, page in enumerate(reader.pages):
+    for index, source_page in enumerate(reader.pages):
+        # pypdf 7 requires writer ownership before changing page content.
+        page = writer.add_page(source_page)
         decoration = page_decorations[index] if index < len(page_decorations) else {}
         page_width = float(page.mediabox.width)
         page_height = float(page.mediabox.height)
@@ -3871,7 +3886,6 @@ def stamp_pdf_file(input_path: Path, output_path: Path, page_decorations: list[d
                 ]
         overlay_reader = _build_pdf_overlay(page_width, page_height, index + 1, list(overlay_tabs))
         page.merge_page(overlay_reader.pages[0])
-        writer.add_page(page)
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
     with output_path.open("wb") as handle:
@@ -4388,19 +4402,19 @@ def render_product_summary_stats(product: Product) -> str:
             selected.append(match)
             used.add(match[1].id)
 
-    for _, parameter_key, parameter in candidates:
+    for group_key, parameter_key, parameter in candidates:
         if len(selected) >= 6:
             break
         if parameter.id not in used:
-            selected.append((parameter_key, parameter))
+            selected.append((group_key, parameter))
             used.add(parameter.id)
 
-    icons = ("impeller", "power", "speed", "rating", "type", "weight")
     stats: list[str] = []
-    for index, (parameter_key, parameter) in enumerate(selected):
+    for group_key, parameter in selected:
+        icon_key = _summary_icon_key(group_key, parameter.parameter_name)
         stats.append(
             '<div class="summary-stat">'
-            f'<span class="summary-stat__icon summary-stat__icon--{icons[index] if index < len(icons) else "detail"}" aria-hidden="true"></span>'
+            f'<span class="summary-stat__icon" aria-hidden="true">{render_specification_icon(icon_key)}</span>'
             '<span class="summary-stat__text">'
             f'<strong>{html.escape(format_parameter_value(parameter))}</strong>'
             f'<small>{html.escape(parameter.parameter_name)}</small>'
@@ -4463,9 +4477,13 @@ def render_grouped_specs_cards(product: Product, excluded_group_names: set[str] 
             rows.append('<p class="placeholder">No specifications available.</p>')
 
         group_class = f"grouped-spec-group--{group_key}" if group_key else "grouped-spec-group--custom"
+        icon_key = {
+            "main": "mounting", "impeller": "impeller", "motor": "motor",
+            "fan": "model", "fan_case": "model", "case": "model",
+        }.get(group_key, "spec")
         cards.append(
             f'<section class="spec-card spec-card--{group_key or "custom"}">'
-            f'<h2 class="spec-card__title"><span class="spec-card__icon" aria-hidden="true"></span>{html.escape(group.group_name)}</h2>'
+            f'<h2 class="spec-card__title"><span class="spec-card__icon" aria-hidden="true">{render_specification_icon(icon_key)}</span>{html.escape(group.group_name)}</h2>'
             f'<div class="grouped-spec-group {group_class}">'
             + (
                 '<dl class="spec-list">'
@@ -4699,7 +4717,7 @@ def resolve_pdf_footer_logo_uri(project_root: Path, fallback_uri: str) -> str:
 
 def build_product_pdf_html(product: Product) -> tuple[str, str]:
     template_id = product.printed_template_id or product.template_id
-    template_definition = get_template_definition(template_id or product.template_id or "product-default", "product")
+    template_definition = get_template_definition(template_id or product.template_id or "product-final-1", "product")
     if template_definition is None:
         raise RuntimeError("No product PDF template is configured.")
 
@@ -4712,12 +4730,12 @@ def build_product_pdf_html(product: Product) -> tuple[str, str]:
     logger.info(
         "[product_pdf:%s] template=%s html=%s stylesheet=%s",
         product.id,
-        template_definition.get("id") or template_id or "product-default",
+        template_definition.get("id") or template_id or "product-final-1",
         template_path,
         stylesheet_path,
     )
     html_template = template_path.read_text(encoding="utf-8")
-    stylesheet_text = stylesheet_path.read_text(encoding="utf-8") if stylesheet_path.is_file() else ""
+    stylesheet_text = load_pdf_template_stylesheet(stylesheet_path)
     html_template = inline_template_stylesheet(html_template, stylesheet_text)
 
     primary_image_uri = ""
@@ -4773,6 +4791,7 @@ def build_product_pdf_html(product: Product) -> tuple[str, str]:
     }
     replacements.update(build_grouped_spec_group_token_map(product))
     replacements.update(build_grouped_spec_token_map(product))
+    replacements.update({f"{{{{pdf.icon_{key}}}}}": render_specification_icon(key) for key in ("phone", "email", "web")})
     replacements.update(build_description_token_map("product", product))
 
     rendered = html_template
@@ -4825,7 +4844,8 @@ SERIES_PERFORMANCE_EXCLUDED_GROUP_NAMES = {
 }
 SERIES_PERFORMANCE_COLUMN_LIMIT = 3
 
-PERFORMANCE_HEADER_ICONS = {
+# Shared artwork for customer-facing catalogue HTML and PDF templates.
+SPECIFICATION_ICONS = {
     "sound": '<path d="M2 12h3l2-4 3 10 3-15 3 18 2-12 2 3h2"/>',
     "mounting": '<path d="m2 11 10-9 10 9M5 8.3V22h5v-8h4v8h5V8.3M16 5.6V3h3v5.3"/>',
     "discharge": '<path d="M12 2v20M2 12h20M9 5l3-3 3 3M9 19l3 3 3-3M5 9l-3 3 3 3M19 9l3 3-3 3"/>',
@@ -4837,13 +4857,48 @@ PERFORMANCE_HEADER_ICONS = {
     "power": '<path d="m13 2-8 11h6l-1 9 8-12h-6l1-8Z"/>',
     "flc": '<path d="M4 17h16M6 13h12M8 9h8M10 5h4"/>',
     "spec": '<path d="M5 4h14v16H5zM8 8h8M8 12h8M8 16h5"/>',
+    "motor": '<path d="M7 7h12a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H7M4 11H1v3h3M12 7V4h5v3M10 10h8M10 13h8M10 16h8M10 18v3M18 18v3M8 21h12"/><ellipse cx="7" cy="12.5" rx="3" ry="5.5"/>',
+    "rating": '<path d="m12 2 8 3v6c0 5-4 8-8 11-4-3-8-6-8-11V5l8-3Z"/><path d="m8 11 3 3 5-6"/>',
+    "efficiency": '<path d="m12 2 3 2 3 1v4l2 3-2 3-3 1-3 2-3-2-3-1-2-3 2-3V5l3-1 3-2ZM8 17l-2 5 4-2 2 2 1-4M16 17l2 5-4-2"/><path d="m9 10 2 2 4-4"/>',
+    "weight": '<path d="M5 8h14l3 13H2L5 8Z"/><circle cx="12" cy="5" r="3"/><path d="M8 12v5m0-2 3-3m-3 3 3 2m5-5h-3v5h3v-2h-1"/>',
+    "phone": '<path d="M5 3 2 6c1 8 8 15 16 16l3-3-5-5-3 2a16 16 0 0 1-5-5l2-3-5-5Z"/>',
+    "email": '<rect x="2" y="4" width="20" height="16" rx="1"/><path d="m2 5 10 8L22 5M2 20l7-7m13 7-7-7"/>',
+    "web": '<circle cx="12" cy="12" r="10"/><ellipse cx="12" cy="12" rx="4" ry="10"/><path d="M2 12h20M4 6h16M4 18h16"/>',
 }
+
+
+def render_specification_icon(icon_key: str) -> str:
+    """Render shared catalogue/PDF artwork; impeller uses the site's fan symbol."""
+    if icon_key == "impeller":
+        icon_key = "fan"
+    paths = SPECIFICATION_ICONS.get(icon_key, SPECIFICATION_ICONS["spec"])
+    return (
+        '<svg viewBox="0 0 24 24" focusable="false" aria-hidden="true" '
+        'fill="none" stroke="currentColor" stroke-width="1.6" '
+        'stroke-linecap="round" stroke-linejoin="round">'
+        + paths + '</svg>'
+    )
+
+
+def _summary_icon_key(group_key: str, parameter_name: str) -> str:
+    name = template_token_slug(parameter_name or "")
+    if name in {"size", "impeller_size"}:
+        return "impeller"
+    if name in {"speed", "rpm", "motor_speed"}:
+        return "rpm"
+    if name in {"ip_rating", "ip"}:
+        return "rating"
+    if name == "type":
+        return "efficiency" if group_key == "motor" else "impeller"
+    if name == "weight":
+        return "weight"
+    return _performance_header_icon_key(parameter_name)
 
 
 def _performance_header_icon_key(label: str) -> str:
     normalized = str(label or "").strip().casefold()
     if "impeller" in normalized and "size" in normalized:
-        return "fan"
+        return "impeller"
     if normalized == "model":
         return "model"
     if normalized == "rpm":
@@ -4865,10 +4920,9 @@ def _performance_header_icon_key(label: str) -> str:
 
 def _performance_header(label: str, icon_key: str | None = None) -> str:
     safe_label = html.escape(str(label or "—"))
-    icon = PERFORMANCE_HEADER_ICONS.get(icon_key or _performance_header_icon_key(label), PERFORMANCE_HEADER_ICONS["spec"])
     return (
         '<th scope="col">'
-        f'<span class="performance-table__header-icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false">{icon}</svg></span>'
+        f'<span class="performance-table__header-icon" aria-hidden="true">{render_specification_icon(icon_key or _performance_header_icon_key(label))}</span>'
         f'<span class="performance-table__header-label">{safe_label}</span>'
         '</th>'
     )
@@ -5440,21 +5494,11 @@ def render_series_final_panels(series: Series) -> str:
             continue
         rendered.append(
             f'<section class="series-info-card series-info-card--{icons[index]}">'
-            f'<h2><span class="series-info-card__icon" aria-hidden="true"></span>{label}</h2>'
+            f'<h2><span class="series-info-card__icon" aria-hidden="true">{render_specification_icon(("fan", "impeller", "motor", "model")[index])}</span>{label}</h2>'
             f'<div class="series-info-card__body">{content_html}</div>'
             '</section>'
         )
 
-    testing_content = (
-        f'<p><strong>Products:</strong> {html.escape(str(series.product_count))}</p>'
-        f'<p><strong>Performance:</strong> {html.escape(series_graph_rule_label())}</p>'
-    )
-    rendered.append(
-        '<section class="series-info-card series-info-card--testing">'
-        '<h2><span class="series-info-card__icon" aria-hidden="true"></span>Testing</h2>'
-        f'<div class="series-info-card__body">{testing_content}</div>'
-        '</section>'
-    )
     return "".join(rendered)
 
 
@@ -5464,7 +5508,7 @@ def render_series_performance_table_html(series: Series, include_product_links: 
         return '<p class="performance-table__empty placeholder">No products are linked to this series yet.</p>'
 
     template_id = series.printed_template_id or series.template_id
-    template_definition = get_template_definition(template_id or "series-default", "series")
+    template_definition = get_template_definition(template_id or "series-final-1", "series")
     if template_definition and template_definition.get("id") == "series-series_type_2":
         performance_columns = _series_type_2_performance_columns(series)
     else:
@@ -5628,7 +5672,7 @@ def generate_series_graph(series: Series) -> Path:
 
 def build_series_pdf_html(series: Series, temp_dir: Path) -> tuple[str, str]:
     template_id = series.printed_template_id or series.template_id
-    template_definition = get_template_definition(template_id or series.template_id or "series-default", "series")
+    template_definition = get_template_definition(template_id or series.template_id or "series-final-1", "series")
     if template_definition is None:
         raise RuntimeError("No series PDF template is configured.")
 
@@ -5639,7 +5683,7 @@ def build_series_pdf_html(series: Series, temp_dir: Path) -> tuple[str, str]:
 
     stylesheet_path = resolve_template_stylesheet_path(template_definition, template_path)
     html_template = template_path.read_text(encoding="utf-8")
-    stylesheet_text = stylesheet_path.read_text(encoding="utf-8") if stylesheet_path.is_file() else ""
+    stylesheet_text = load_pdf_template_stylesheet(stylesheet_path)
     performance_stylesheet_path = project_root / "templates" / "series" / "performance-table.css"
     stylesheet_text += "\n" + performance_stylesheet_path.read_text(encoding="utf-8")
     html_template = inline_template_stylesheet(html_template, stylesheet_text)
@@ -5704,6 +5748,7 @@ def build_series_pdf_html(series: Series, temp_dir: Path) -> tuple[str, str]:
         "{{series.performance_table_html}}": render_series_performance_table_html(series, include_product_links=False),
     }
 
+    replacements.update({f"{{{{pdf.icon_{key}}}}}": render_specification_icon(key) for key in ("phone", "email", "web")})
     replacements.update(build_description_token_map("series", series))
     rendered = html_template
     for token, value in replacements.items():
@@ -6036,26 +6081,30 @@ def product_type_contents_page_chunks(series_summaries: list[dict]) -> list[list
     ]
 
 
+def plural_product_type_label(label: str | None) -> str:
+    """Use the same collection-label rules as the customer-facing catalogue."""
+    value = str(label or "").strip()
+    if not value or value.lower().endswith("s"):
+        return value
+    if value.lower().endswith("y") and len(value) > 1 and value[-2].lower() not in "aeiou":
+        return f"{value[:-1]}ies"
+    return f"{value}s"
+
+
 def build_product_type_contents_pages_html(
     product_type: ProductType,
     series_summaries: list[dict],
 ) -> str:
     """Render one complete, repeatable contents page per tile group."""
     chunks = product_type_contents_page_chunks(series_summaries)
+    logo_uri = (TEMPLATES_DIR / "white_Vent-tech_logo_transparent_2.png").resolve().as_uri()
     pages: list[str] = []
-    for index, chunk in enumerate(chunks, start=1):
-        page_label = "Product Type" if len(chunks) == 1 else f"Product Type · Contents {index} of {len(chunks)}"
+    for chunk in chunks:
         pages.append(
             '<section class="pdf-page pdf-page--portrait contents-page">'
             '<header class="contents-page__header">'
-            '<div>'
-            f'<div class="contents-page__section-label">{html.escape(page_label)}</div>'
-            f'<h1>{html.escape(product_type.label or "")}</h1>'
-            '</div>'
-            '<div class="contents-page__icon">'
-            f'<img src="{html.escape(build_product_type_contents_icon_url(product_type))}" '
-            f'alt="{html.escape(product_type.label or "")} contents icon" class="contents-page__icon-image" />'
-            '</div>'
+            f'<img class="contents-page__logo" src="{html.escape(logo_uri)}" alt="Vent-Tech" />'
+            f'<h1>{html.escape(plural_product_type_label(product_type.label))}</h1>'
             '</header>'
             '<section class="contents-panel">'
             '<h2>Series groups</h2>'
@@ -6383,6 +6432,7 @@ def build_product_type_pdf_html(
 
     replacements = {
         "{{product_type.key}}": html.escape(product_type.key or ""),
+        "{{product_type.company_logo_url}}": (TEMPLATES_DIR / "white_Vent-tech_logo_transparent_2.png").resolve().as_uri(),
         "{{product_type.label}}": html.escape(product_type.label or ""),
         "{{product_type.contents_icon_url}}": build_product_type_contents_icon_url(product_type),
         "{{product_type.cover_image_url}}": build_template_asset_uri(template_path, asset_config.get("cover_image", "")),
@@ -6696,7 +6746,7 @@ def _append_pdf_page_slice(writer: PdfWriter, pdf_path: Path, start_index: int) 
     reader = PdfReader(str(pdf_path))
     pages_added = 0
     for page in reader.pages[max(0, start_index):]:
-        writer.add_page(_normalise_combined_pdf_page(page))
+        _normalise_combined_pdf_page(writer.add_page(page))
         pages_added += 1
     return pages_added
 
@@ -6810,7 +6860,7 @@ def generate_all_product_types_pdf(
     shared_front_matter_count = max(shared["intro_page_count"] - shared_contents_page_count, 0)
     reader = PdfReader(str(shared["source_path"]))
     for page in reader.pages[:shared_front_matter_count]:
-        writer.add_page(_normalise_combined_pdf_page(page))
+        _normalise_combined_pdf_page(writer.add_page(page))
     current_page_count = len(writer.pages)
     all_outline_children = []
     if shared_front_matter_count > 1:
