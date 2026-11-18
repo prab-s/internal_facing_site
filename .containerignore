@@ -11,3 +11,13 @@ backend/*.pyc
 data/*.db-shm
 data/*.db-wal
 data/fans.db
+
+# Local environments and catalogue media are not application build inputs.
+.venv
+.pytest_cache
+.env
+.env.*
+.agents
+.codex
+data
+test-results

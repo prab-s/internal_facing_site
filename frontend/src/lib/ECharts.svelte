@@ -1,5 +1,6 @@
 <script>
   import { onMount } from 'svelte';
+  import { attachCurveLabelHighlighting } from './curveLabelHighlighting.js';
 
   /** @type {import('echarts').EChartsOption} */
   export let option = {};
@@ -7,6 +8,7 @@
   export let on = {}; // { eventName: handler }
   export let onChartReady = null; // (chart) => void
 
+  let stopLabelHighlighting;
   let container;
   let chart;
   let echartsModule = null;
@@ -36,6 +38,13 @@
 
   function buildCursorGraphicUpdate(coords, visible) {
     if (!option || !Array.isArray(option.graphic)) return null;
+    if (!visible) {
+      return { graphic: option.graphic.map((element) =>
+        String(element?.id ?? '') === CURSOR_GRAPHIC_ID
+          ? { ...element, invisible: true }
+          : element
+      ) };
+    }
     if (!Array.isArray(coords)) return null;
 
     const [x, y] = chart.convertToPixel({ xAxisIndex: 0, yAxisIndex: 0 }, coords);
@@ -94,7 +103,8 @@
     try {
       chart.setOption(normalizeOption(option), { notMerge: true });
       attachHandlers();
-      attachHoverTracking();
+      stopLabelHighlighting = attachCurveLabelHighlighting(chart);
+    attachHoverTracking();
     } catch (e) {
       console.error('ECharts error:', e);
     }
@@ -146,7 +156,12 @@
         window.cancelAnimationFrame(resizeFrame);
         resizeFrame = null;
       }
+      if (cursorGraphicFrame !== null) {
+        window.cancelAnimationFrame(cursorGraphicFrame);
+        cursorGraphicFrame = null;
+      }
       window.__ECHARTS_HOVER_COORDS__ = null;
+      stopLabelHighlighting?.();
       if (chart) chart.dispose();
       chart = null;
     };
@@ -169,6 +184,7 @@
     if (typeof onChartReady === 'function') {
       onChartReady(chart);
     }
+    stopLabelHighlighting = attachCurveLabelHighlighting(chart);
     attachHoverTracking();
   }
 

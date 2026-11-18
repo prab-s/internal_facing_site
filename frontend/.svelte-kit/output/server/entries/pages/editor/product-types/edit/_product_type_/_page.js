@@ -1,9 +1,7 @@
+// src/routes/editor/product-types/edit/[product_type]/+page.js
 async function load({ fetch, params }) {
-  const product_type = params.product_type || "";
-  return {
-    product_type
-  };
+	return { product_type: params.product_type || "" };
 }
-export {
-  load
-};
+export { load };
+
+//# sourceMappingURL=_page.js.map

@@ -8,11 +8,11 @@
     runBulkWorkbookImport,
     uploadBulkProductImages,
     uploadBulkSeriesImages
-  } from '$lib/api.js';
-  import { auth } from '$lib/auth.js';
+  } from '#lib/api.js';
+  import { auth } from '#lib/auth.js';
   import { afterNavigate } from '$app/navigation';
   import { onDestroy, onMount } from 'svelte';
-  import { PERMISSIBLE_USE_MODE_OPTIONS } from '$lib/config.js';
+  import { PERMISSIBLE_USE_MODE_OPTIONS } from '#lib/config.js';
 
   const DEFAULT_PRODUCT_TYPE_KEY = 'fan';
   const DEFAULT_SERIES_SELECTION = 'default';

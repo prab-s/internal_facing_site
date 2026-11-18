@@ -16,7 +16,7 @@ log() {
 ENV_FILE="${ENV_FILE:-.env.deploy}"
 COMPOSE_FILE="${COMPOSE_FILE:-deploy-compose.yml}"
 COMPOSE_BIN="${COMPOSE_BIN:-podman compose}"
-PG_CLIENT_IMAGE="${PG_CLIENT_IMAGE:-docker.io/library/postgres:16}"
+PG_CLIENT_IMAGE="${PG_CLIENT_IMAGE:-docker.io/library/postgres:16.16}"
 OUTPUT_DIR="${OUTPUT_DIR:-data/backups}"
 TIMESTAMP="$(date +%Y%m%d_%H%M%S)"
 ARCHIVE_NAME="${ARCHIVE_NAME:-fan_graphs_db_data_backup_${TIMESTAMP}.zip}"

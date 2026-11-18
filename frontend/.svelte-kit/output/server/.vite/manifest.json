@@ -1,99 +1,108 @@
 {
-  ".svelte-kit/generated/server/internal.js": {
-    "file": "internal.js",
-    "name": "internal",
-    "src": ".svelte-kit/generated/server/internal.js",
-    "isEntry": true,
-    "imports": [
-      "_root.js",
-      "_environment.js",
-      "_internal.js"
-    ]
+  ".svelte-kit/generated/build/env/config.js": {
+    "file": "env.js",
+    "name": "env",
+    "src": ".svelte-kit/generated/build/env/config.js",
+    "isEntry": true
   },
   "_AssociatedDocumentsPanel.js": {
     "file": "chunks/AssociatedDocumentsPanel.js",
     "name": "AssociatedDocumentsPanel",
     "imports": [
-      "_index2.js",
-      "_api.js",
-      "_equality.js"
+      "_server2.js",
+      "_utils.js",
+      "_api.js"
     ]
   },
   "_JobProgressPanel.js": {
     "file": "chunks/JobProgressPanel.js",
     "name": "JobProgressPanel",
     "imports": [
-      "_index2.js",
+      "_server2.js",
+      "_utils.js",
       "_index-server.js",
-      "_api.js",
-      "_equality.js"
+      "_api.js"
     ]
   },
   "_ManagePageShell.js": {
     "file": "chunks/ManagePageShell.js",
     "name": "ManagePageShell",
     "imports": [
-      "_index2.js",
-      "_equality.js"
+      "_server2.js",
+      "_utils.js"
     ]
   },
   "_ProductTypeWorkspace.js": {
     "file": "chunks/ProductTypeWorkspace.js",
     "name": "ProductTypeWorkspace",
     "imports": [
-      "_index2.js",
-      "_index-server.js",
-      "_exports.js",
+      "_server2.js",
       "_utils.js",
-      "_equality.js",
-      "_root.js",
-      "_state.svelte.js",
+      "_index-server.js",
+      "_navigation.js",
+      "_api.js",
       "_JobProgressPanel.js",
       "_AssociatedDocumentsPanel.js"
     ]
+  },
+  "_ProductWorkspace.hji1JMCF.css": {
+    "file": "_app/immutable/assets/ProductWorkspace.hji1JMCF.css",
+    "src": "_ProductWorkspace.hji1JMCF.css"
   },
   "_ProductWorkspace.js": {
     "file": "chunks/ProductWorkspace.js",
     "name": "ProductWorkspace",
     "imports": [
-      "_index2.js",
-      "_index-server.js",
-      "_exports.js",
+      "_server2.js",
       "_utils.js",
-      "_equality.js",
-      "_root.js",
-      "_state.svelte.js",
+      "_index-server.js",
+      "_navigation.js",
       "_api.js",
       "_fullChart.js",
       "_JobProgressPanel.js",
       "_AssociatedDocumentsPanel.js",
       "_RichTextEditor.js",
-      "_fanAcoustic.js",
+      "_SeriesNamesBadgeList.js",
       "_config.js",
-      "_descriptionSections.js"
+      "_descriptionSections.js",
+      "_fanAcoustic.js"
     ],
     "css": [
-      "_app/immutable/assets/ProductWorkspace.Cdp6zMrW.css"
+      "_app/immutable/assets/ProductWorkspace.hji1JMCF.css"
     ]
+  },
+  "_RichTextEditor.Bx1fRyuv.css": {
+    "file": "_app/immutable/assets/RichTextEditor.Bx1fRyuv.css",
+    "src": "_RichTextEditor.Bx1fRyuv.css"
   },
   "_RichTextEditor.js": {
     "file": "chunks/RichTextEditor.js",
     "name": "RichTextEditor",
     "imports": [
-      "_index2.js",
-      "_equality.js"
+      "_server2.js",
+      "_utils.js",
+      "_index-server.js"
     ],
     "css": [
-      "_app/immutable/assets/RichTextEditor.C7Mkjkqi.css"
+      "_app/immutable/assets/RichTextEditor.Bx1fRyuv.css"
+    ]
+  },
+  "_SeriesNamesBadgeList.js": {
+    "file": "chunks/SeriesNamesBadgeList.js",
+    "name": "SeriesNamesBadgeList",
+    "imports": [
+      "_server2.js",
+      "_utils.js"
     ]
   },
   "_SeriesWorkspace.js": {
     "file": "chunks/SeriesWorkspace.js",
     "name": "SeriesWorkspace",
     "imports": [
-      "_index2.js",
-      "_equality.js",
-      "_client.js",
+      "_server2.js",
+      "_utils.js",
+      "_index-server.js",
+      "_navigation.js",
       "_api.js",
       "_descriptionSections.js",
       "_AssociatedDocumentsPanel.js",
@@ -111,120 +120,86 @@
     "file": "chunks/auth.js",
     "name": "auth",
     "imports": [
-      "_index.js",
+      "_config.js",
       "_api.js"
-    ]
-  },
-  "_client.js": {
-    "file": "chunks/client.js",
-    "name": "client",
-    "imports": [
-      "_exports.js",
-      "_utils.js",
-      "_index.js",
-      "_root.js",
-      "_state.svelte.js"
     ]
   },
   "_config.js": {
     "file": "chunks/config.js",
     "name": "config",
     "imports": [
-      "_index.js"
+      "_utils.js"
     ]
   },
   "_descriptionSections.js": {
     "file": "chunks/descriptionSections.js",
     "name": "descriptionSections"
   },
-  "_environment.js": {
-    "file": "chunks/environment.js",
-    "name": "environment"
-  },
-  "_equality.js": {
-    "file": "chunks/equality.js",
-    "name": "equality"
-  },
-  "_exports.js": {
-    "file": "chunks/exports.js",
-    "name": "exports"
-  },
-  "_false.js": {
-    "file": "chunks/false.js",
-    "name": "false"
-  },
   "_fanAcoustic.js": {
     "file": "chunks/fanAcoustic.js",
-    "name": "fanAcoustic",
-    "imports": [
-      "_index2.js",
-      "_equality.js"
-    ]
+    "name": "fanAcoustic"
   },
   "_fullChart.js": {
     "file": "chunks/fullChart.js",
     "name": "fullChart",
     "imports": [
-      "_index2.js",
-      "_equality.js"
+      "_server2.js",
+      "_utils.js",
+      "_index-server.js"
     ]
   },
-  "_html.js": {
-    "file": "chunks/html.js",
-    "name": "html"
+  "_functions.js": {
+    "file": "chunks/functions.js",
+    "name": "functions",
+    "imports": [
+      "_server-errors.js"
+    ]
   },
   "_index-server.js": {
     "file": "chunks/index-server.js",
     "name": "index-server",
     "imports": [
-      "_index2.js"
-    ]
-  },
-  "_index.js": {
-    "file": "chunks/index.js",
-    "name": "index",
-    "imports": [
-      "_equality.js"
-    ]
-  },
-  "_index2.js": {
-    "file": "chunks/index2.js",
-    "name": "index",
-    "imports": [
-      "_equality.js",
-      "_false.js"
+      "_server2.js",
+      "_utils.js"
     ]
   },
   "_internal.js": {
     "file": "chunks/internal.js",
     "name": "internal",
     "imports": [
-      "_root.js",
-      "_environment.js"
+      "_server-errors.js",
+      "_functions.js"
     ]
   },
-  "_root.js": {
-    "file": "chunks/root.js",
-    "name": "root",
+  "_navigation.js": {
+    "file": "chunks/navigation.js",
+    "name": "navigation",
     "imports": [
-      "_index2.js",
-      "_equality.js"
+      "_functions.js"
     ]
   },
-  "_shared.js": {
-    "file": "chunks/shared.js",
-    "name": "shared",
+  "_server-errors.js": {
+    "file": "chunks/server-errors.js",
+    "name": "server-errors"
+  },
+  "_server.js": {
+    "file": "chunks/server.js",
+    "name": "server"
+  },
+  "_server2.js": {
+    "file": "chunks/server2.js",
+    "name": "server",
     "imports": [
       "_utils.js"
     ]
   },
-  "_state.svelte.js": {
-    "file": "chunks/state.svelte.js",
-    "name": "state.svelte",
+  "_state.js": {
+    "file": "chunks/state.js",
+    "name": "state",
     "imports": [
-      "_equality.js",
-      "_exports.js",
-      "_root.js"
+      "_index-server.js",
+      "_server2.js",
+      "_server-errors.js"
     ]
   },
   "_utils.js": {
@@ -237,20 +212,20 @@
     "src": "node_modules/@sveltejs/kit/src/runtime/app/server/remote/index.js",
     "isEntry": true,
     "imports": [
-      "_shared.js",
-      "_false.js",
-      "_environment.js"
+      "_server-errors.js",
+      "_internal.js",
+      "_functions.js",
+      "_server.js"
     ]
   },
-  "node_modules/@sveltejs/kit/src/runtime/components/svelte-5/error.svelte": {
+  "node_modules/@sveltejs/kit/src/runtime/components/error.svelte": {
     "file": "entries/fallbacks/error.svelte.js",
     "name": "entries/fallbacks/error.svelte",
-    "src": "node_modules/@sveltejs/kit/src/runtime/components/svelte-5/error.svelte",
+    "src": "node_modules/@sveltejs/kit/src/runtime/components/error.svelte",
     "isEntry": true,
     "imports": [
-      "_index2.js",
-      "_state.svelte.js",
-      "_client.js"
+      "_server2.js",
+      "_state.js"
     ]
   },
   "node_modules/@sveltejs/kit/src/runtime/server/index.js": {
@@ -259,13 +234,25 @@
     "src": "node_modules/@sveltejs/kit/src/runtime/server/index.js",
     "isEntry": true,
     "imports": [
-      "_false.js",
-      "_environment.js",
-      "_shared.js",
-      "_exports.js",
-      "_utils.js",
-      "_index.js",
+      "_server.js",
       "_internal.js"
+    ],
+    "dynamicImports": [
+      "node_modules/@sveltejs/kit/src/runtime/server/instance.js"
+    ]
+  },
+  "node_modules/@sveltejs/kit/src/runtime/server/instance.js": {
+    "file": "chunks/instance.js",
+    "name": "instance",
+    "src": "node_modules/@sveltejs/kit/src/runtime/server/instance.js",
+    "isDynamicEntry": true,
+    "imports": [
+      "_functions.js",
+      "_internal.js",
+      "_server-errors.js",
+      ".svelte-kit/generated/build/env/config.js",
+      "_server2.js",
+      "_navigation.js"
     ]
   },
   "src/routes/+layout.svelte": {
@@ -274,16 +261,17 @@
     "src": "src/routes/+layout.svelte",
     "isEntry": true,
     "imports": [
-      "_index2.js",
-      "_exports.js",
+      "_server2.js",
       "_utils.js",
-      "_root.js",
-      "_state.svelte.js",
+      "_navigation.js",
+      "_index-server.js",
+      "_state.js",
+      "_config.js",
       "_auth.js",
-      "_config.js"
+      "_api.js"
     ],
     "css": [
-      "_app/immutable/assets/_layout.C9kvZXr2.css"
+      "_app/immutable/assets/_layout.B_ENkQJW.css"
     ]
   },
   "src/routes/+page.svelte": {
@@ -292,11 +280,8 @@
     "src": "src/routes/+page.svelte",
     "isEntry": true,
     "imports": [
-      "_index2.js",
-      "_exports.js",
-      "_utils.js",
-      "_root.js",
-      "_state.svelte.js"
+      "_server2.js",
+      "_navigation.js"
     ]
   },
   "src/routes/bulk-actions/+page.svelte": {
@@ -305,17 +290,16 @@
     "src": "src/routes/bulk-actions/+page.svelte",
     "isEntry": true,
     "imports": [
-      "_index2.js",
-      "_config.js",
-      "_auth.js",
-      "_index-server.js",
-      "_exports.js",
+      "_server2.js",
       "_utils.js",
-      "_root.js",
-      "_state.svelte.js"
+      "_api.js",
+      "_auth.js",
+      "_navigation.js",
+      "_index-server.js",
+      "_config.js"
     ],
     "css": [
-      "_app/immutable/assets/_page.BJnAChqV.css"
+      "_app/immutable/assets/_page.CX-gZT4X.css"
     ]
   },
   "src/routes/bulk-import/+page.js": {
@@ -330,11 +314,10 @@
     "src": "src/routes/catalogue/+page.svelte",
     "isEntry": true,
     "imports": [
-      "_index2.js",
-      "_exports.js",
+      "_server2.js",
       "_utils.js",
-      "_root.js",
-      "_state.svelte.js"
+      "_navigation.js",
+      "_index-server.js"
     ]
   },
   "src/routes/cms-experimental/+page.js": {
@@ -349,16 +332,15 @@
     "src": "src/routes/cms/+page.svelte",
     "isEntry": true,
     "imports": [
-      "_index2.js",
-      "_exports.js",
+      "_server2.js",
       "_utils.js",
-      "_root.js",
-      "_state.svelte.js",
+      "_navigation.js",
+      "_index-server.js",
       "_RichTextEditor.js",
-      "_equality.js"
+      "_api.js"
     ],
     "css": [
-      "_app/immutable/assets/_page.B_LMaIIu.css"
+      "_app/immutable/assets/_page.D0svk1Cw.css"
     ]
   },
   "src/routes/editor/+page.svelte": {
@@ -367,7 +349,7 @@
     "src": "src/routes/editor/+page.svelte",
     "isEntry": true,
     "imports": [
-      "_index2.js",
+      "_server2.js",
       "_ManagePageShell.js"
     ]
   },
@@ -377,7 +359,7 @@
     "src": "src/routes/editor/create/+page.svelte",
     "isEntry": true,
     "imports": [
-      "_index2.js",
+      "_server2.js",
       "_ManagePageShell.js",
       "_ProductWorkspace.js"
     ]
@@ -394,10 +376,10 @@
     "src": "src/routes/editor/edit/+page.svelte",
     "isEntry": true,
     "imports": [
-      "_index2.js",
+      "_server2.js",
+      "_utils.js",
       "_ManagePageShell.js",
-      "_ProductWorkspace.js",
-      "_equality.js"
+      "_ProductWorkspace.js"
     ]
   },
   "src/routes/editor/edit/[product]/+page.js": {
@@ -412,10 +394,10 @@
     "src": "src/routes/editor/edit/[product]/+page.svelte",
     "isEntry": true,
     "imports": [
-      "_index2.js",
+      "_server2.js",
+      "_utils.js",
       "_ManagePageShell.js",
-      "_ProductWorkspace.js",
-      "_equality.js"
+      "_ProductWorkspace.js"
     ]
   },
   "src/routes/editor/product-types/+page.js": {
@@ -430,7 +412,7 @@
     "src": "src/routes/editor/product-types/+page.svelte",
     "isEntry": true,
     "imports": [
-      "_index2.js",
+      "_server2.js",
       "_ManagePageShell.js"
     ]
   },
@@ -440,7 +422,7 @@
     "src": "src/routes/editor/product-types/create/+page.svelte",
     "isEntry": true,
     "imports": [
-      "_index2.js",
+      "_server2.js",
       "_ManagePageShell.js",
       "_ProductTypeWorkspace.js"
     ]
@@ -457,10 +439,10 @@
     "src": "src/routes/editor/product-types/edit/+page.svelte",
     "isEntry": true,
     "imports": [
-      "_index2.js",
+      "_server2.js",
+      "_utils.js",
       "_ManagePageShell.js",
-      "_ProductTypeWorkspace.js",
-      "_equality.js"
+      "_ProductTypeWorkspace.js"
     ]
   },
   "src/routes/editor/product-types/edit/[product_type]/+page.js": {
@@ -475,10 +457,10 @@
     "src": "src/routes/editor/product-types/edit/[product_type]/+page.svelte",
     "isEntry": true,
     "imports": [
-      "_index2.js",
+      "_server2.js",
+      "_utils.js",
       "_ManagePageShell.js",
-      "_ProductTypeWorkspace.js",
-      "_equality.js"
+      "_ProductTypeWorkspace.js"
     ]
   },
   "src/routes/editor/quote-requests/+page.js": {
@@ -493,7 +475,7 @@
     "src": "src/routes/editor/quote-requests/+page.svelte",
     "isEntry": true,
     "imports": [
-      "_index2.js"
+      "_server2.js"
     ]
   },
   "src/routes/editor/series/+page.js": {
@@ -508,7 +490,7 @@
     "src": "src/routes/editor/series/+page.svelte",
     "isEntry": true,
     "imports": [
-      "_index2.js",
+      "_server2.js",
       "_ManagePageShell.js"
     ]
   },
@@ -518,7 +500,7 @@
     "src": "src/routes/editor/series/create/+page.svelte",
     "isEntry": true,
     "imports": [
-      "_index2.js",
+      "_server2.js",
       "_ManagePageShell.js",
       "_SeriesWorkspace.js"
     ]
@@ -535,10 +517,10 @@
     "src": "src/routes/editor/series/edit/+page.svelte",
     "isEntry": true,
     "imports": [
-      "_index2.js",
+      "_server2.js",
+      "_utils.js",
       "_ManagePageShell.js",
-      "_SeriesWorkspace.js",
-      "_equality.js"
+      "_SeriesWorkspace.js"
     ]
   },
   "src/routes/editor/series/edit/[series]/+page.js": {
@@ -553,10 +535,10 @@
     "src": "src/routes/editor/series/edit/[series]/+page.svelte",
     "isEntry": true,
     "imports": [
-      "_index2.js",
+      "_server2.js",
+      "_utils.js",
       "_ManagePageShell.js",
-      "_SeriesWorkspace.js",
-      "_equality.js"
+      "_SeriesWorkspace.js"
     ]
   },
   "src/routes/enquiries/+page.js": {
@@ -571,12 +553,13 @@
     "src": "src/routes/enquiries/+page.svelte",
     "isEntry": true,
     "imports": [
-      "_index2.js",
+      "_server2.js",
+      "_utils.js",
       "_ManagePageShell.js",
-      "_equality.js"
+      "_api.js"
     ],
     "css": [
-      "_app/immutable/assets/_page.5EU2SD8Z.css"
+      "_app/immutable/assets/_page.C1xyN4SG.css"
     ]
   },
   "src/routes/entry/+page.svelte": {
@@ -585,11 +568,10 @@
     "src": "src/routes/entry/+page.svelte",
     "isEntry": true,
     "imports": [
-      "_index2.js",
-      "_exports.js",
+      "_server2.js",
       "_utils.js",
-      "_root.js",
-      "_state.svelte.js"
+      "_navigation.js",
+      "_index-server.js"
     ]
   },
   "src/routes/map/+page.svelte": {
@@ -598,11 +580,10 @@
     "src": "src/routes/map/+page.svelte",
     "isEntry": true,
     "imports": [
-      "_index2.js",
-      "_exports.js",
+      "_server2.js",
       "_utils.js",
-      "_root.js",
-      "_state.svelte.js"
+      "_navigation.js",
+      "_index-server.js"
     ]
   },
   "src/routes/products/+page.js": {
@@ -620,11 +601,11 @@
     "src": "src/routes/products/+page.svelte",
     "isEntry": true,
     "imports": [
-      "_index2.js",
-      "_equality.js"
+      "_server2.js",
+      "_utils.js"
     ],
     "css": [
-      "_app/immutable/assets/_page.Ba9XkRvu.css"
+      "_app/immutable/assets/_page.DMnd0bie.css"
     ]
   },
   "src/routes/products/[product]/+page.js": {
@@ -642,15 +623,14 @@
     "src": "src/routes/products/[product]/+page.svelte",
     "isEntry": true,
     "imports": [
-      "_index2.js",
+      "_server2.js",
+      "_utils.js",
       "_fullChart.js",
       "_config.js",
-      "_descriptionSections.js",
-      "_equality.js",
-      "_html.js"
+      "_descriptionSections.js"
     ],
     "css": [
-      "_app/immutable/assets/_page.ByKUvYLX.css"
+      "_app/immutable/assets/_page.D263fAf7.css"
     ]
   },
   "src/routes/products/type/[product_type]/+page.js": {
@@ -668,11 +648,11 @@
     "src": "src/routes/products/type/[product_type]/+page.svelte",
     "isEntry": true,
     "imports": [
-      "_index2.js",
-      "_equality.js"
+      "_server2.js",
+      "_utils.js"
     ],
     "css": [
-      "_app/immutable/assets/_page.IiTHVF79.css"
+      "_app/immutable/assets/_page.3A0WHyNm.css"
     ]
   },
   "src/routes/quotes/+page.js": {
@@ -687,7 +667,7 @@
     "src": "src/routes/quotes/+page.svelte",
     "isEntry": true,
     "imports": [
-      "_index2.js"
+      "_server2.js"
     ]
   },
   "src/routes/series/[series]/+page.js": {
@@ -705,15 +685,14 @@
     "src": "src/routes/series/[series]/+page.svelte",
     "isEntry": true,
     "imports": [
-      "_index2.js",
+      "_server2.js",
+      "_utils.js",
       "_fullChart.js",
       "_config.js",
-      "_descriptionSections.js",
-      "_equality.js",
-      "_html.js"
+      "_descriptionSections.js"
     ],
     "css": [
-      "_app/immutable/assets/_page.-31RxwpH.css"
+      "_app/immutable/assets/_page.BI5_lTTK.css"
     ]
   },
   "src/routes/setup/+page.svelte": {
@@ -722,19 +701,17 @@
     "src": "src/routes/setup/+page.svelte",
     "isEntry": true,
     "imports": [
-      "_index2.js",
-      "_false.js",
-      "_index-server.js",
-      "_exports.js",
+      "_server2.js",
       "_utils.js",
-      "_root.js",
-      "_state.svelte.js",
-      "_auth.js",
+      "_navigation.js",
+      "_index-server.js",
       "_config.js",
-      "_api.js"
+      "_auth.js",
+      "_api.js",
+      "_JobProgressPanel.js"
     ],
     "css": [
-      "_app/immutable/assets/_page.BlHBQYgc.css"
+      "_app/immutable/assets/_page.CMChxU2G.css"
     ]
   },
   "src/routes/template-builder-v2/+page.svelte": {
@@ -743,12 +720,14 @@
     "src": "src/routes/template-builder-v2/+page.svelte",
     "isEntry": true,
     "imports": [
-      "_index2.js",
+      "_server2.js",
+      "_utils.js",
       "_index-server.js",
-      "_equality.js"
+      "_api.js",
+      "_SeriesNamesBadgeList.js"
     ],
     "css": [
-      "_app/immutable/assets/_page.B7pb9Hjj.css"
+      "_app/immutable/assets/_page.DwA9AwxP.css"
     ]
   },
   "src/routes/template-builder/+page.svelte": {
@@ -757,11 +736,10 @@
     "src": "src/routes/template-builder/+page.svelte",
     "isEntry": true,
     "imports": [
-      "_index2.js",
-      "_exports.js",
+      "_server2.js",
       "_utils.js",
-      "_root.js",
-      "_state.svelte.js"
+      "_index-server.js",
+      "_navigation.js"
     ]
   },
   "src/routes/viewer/+page.js": {
@@ -782,24 +760,21 @@
     "src": "src/routes/viewer/[tab]/[[record]]/+page.svelte",
     "isEntry": true,
     "imports": [
-      "_index2.js",
-      "_index-server.js",
-      "_exports.js",
+      "_server2.js",
       "_utils.js",
-      "_equality.js",
-      "_root.js",
-      "_state.svelte.js",
+      "_navigation.js",
+      "_index-server.js",
       "_api.js",
       "_fullChart.js",
       "_config.js",
       "_descriptionSections.js",
       "_JobProgressPanel.js",
-      "_fanAcoustic.js",
+      "_SeriesNamesBadgeList.js",
       "_AssociatedDocumentsPanel.js",
-      "_html.js"
+      "_fanAcoustic.js"
     ],
     "css": [
-      "_app/immutable/assets/_page.D2CqUOqY.css"
+      "_app/immutable/assets/_page.Cj6qAdW4.css"
     ]
   }
 }

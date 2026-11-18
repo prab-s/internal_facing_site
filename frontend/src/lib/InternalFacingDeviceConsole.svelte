@@ -1,6 +1,6 @@
 <script>
   import { onDestroy, onMount } from 'svelte';
-  import { getInternalDeviceActivityRecent } from '$lib/api.js';
+  import { getInternalDeviceActivityRecent } from '#lib/api.js';
 
   const MAX_ENTRIES = 2000;
   const REFRESH_INTERVAL_MS = 30000;

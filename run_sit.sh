@@ -3,6 +3,13 @@ set -euo pipefail
 
 cd "$(dirname "$0")"
 
+# Container mode builds current source using the production Containerfiles.
+# Host mode remains available for live source development.
+if [[ "${SIT_RUNTIME:-containers}" == "containers" ]]; then
+  exec bash scripts/run_sit_containers.sh "$@"
+fi
+
+
 DEFAULT_PYTHON_BIN="python3"
 if [[ -x ".venv/bin/python" ]] && ".venv/bin/python" -c "from alembic import command; import psycopg" >/dev/null 2>&1; then
   DEFAULT_PYTHON_BIN=".venv/bin/python"

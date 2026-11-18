@@ -1,8 +1,8 @@
 <script>
-  import ECharts from '$lib/ECharts.svelte';
-  import { getChartTheme, theme } from '$lib/config.js';
-  import { getDescriptionSections } from '$lib/descriptionSections.js';
-  import { buildFullChartOption } from '$lib/fullChart.js';
+  import ECharts from '#lib/ECharts.svelte';
+  import { getChartTheme, theme } from '#lib/config.js';
+  import { getDescriptionSections } from '#lib/descriptionSections.js';
+  import { buildFullChartOption } from '#lib/fullChart.js';
 
   export let data = {};
 

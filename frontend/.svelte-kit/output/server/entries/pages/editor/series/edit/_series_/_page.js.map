@@ -1,0 +1,1 @@
+{"version":3,"file":"_page.js","names":[],"sources":["../../../../../../../../../src/routes/editor/series/edit/[series]/+page.js"],"sourcesContent":["export async function load({ fetch, params }) {\n  const series = params.series || '';\n\n  return {\n    series\n  };\n}\n"],"mappings":";AAAA,eAAsB,KAAK,EAAE,OAAO,UAAU;CAG5C,OAAO,EACL,QAHa,OAAO,UAAU,GAIhC;AACF"}

@@ -9,8 +9,8 @@
     renameFileManagerEntry,
     updateFileManagerEntryContent,
     uploadFileManagerEntries
-  } from '$lib/api.js';
-  import TextEditor from '$lib/TextEditor.svelte';
+  } from '#lib/api.js';
+  import TextEditor from '#lib/TextEditor.svelte';
 
   export let rootName = '';
   export let title = '';

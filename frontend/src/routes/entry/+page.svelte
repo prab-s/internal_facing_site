@@ -4,7 +4,7 @@
 
   onMount(() => {
     const search = window.location.search || '';
-    goto(`/editor${search}`, { replaceState: true });
+    goto(`/editor${search}`, { replace: true });
   });
 </script>
 

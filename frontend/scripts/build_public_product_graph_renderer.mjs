@@ -1,4 +1,7 @@
 import { build } from 'esbuild';
+import { copyFile, mkdir } from 'node:fs/promises';
+
+await mkdir('../customer_facing/app/static/js', { recursive: true });
 
 await build({
   entryPoints: ['src/lib/publicProductGraphRenderer.js'],
@@ -11,3 +14,6 @@ await build({
   minify: true,
   sourcemap: false
 });
+
+// Both sites must use the same locked ECharts runtime.
+await copyFile('node_modules/echarts/dist/echarts.min.js', '../customer_facing/app/static/js/echarts.min.js');

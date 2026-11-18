@@ -1,10 +1,10 @@
 <script>
   import { onDestroy, onMount } from 'svelte';
   import { goto } from '$app/navigation';
-  import { createProductType, deleteProductType, duplicateProductType, getProductTypes, getTemplates, startRefreshProductTypePdfJob, updateProductType } from '$lib/api.js';
-  import JobProgressPanel from '$lib/JobProgressPanel.svelte';
-  import AssociatedDocumentsPanel from '$lib/editor/AssociatedDocumentsPanel.svelte';
-  import { runMaintenanceJob } from '$lib/maintenanceJobs.js';
+  import { createProductType, deleteProductType, duplicateProductType, getProductTypes, getTemplates, startRefreshProductTypePdfJob, updateProductType } from '#lib/api.js';
+  import JobProgressPanel from '#lib/JobProgressPanel.svelte';
+  import AssociatedDocumentsPanel from '#lib/editor/AssociatedDocumentsPanel.svelte';
+  import { runMaintenanceJob } from '#lib/maintenanceJobs.js';
 
   export let initialMode = 'create';
   export let initialProductTypeId = '';
@@ -26,7 +26,7 @@
     const nextProductTypeId = productTypeId == null || productTypeId === '' ? '' : String(productTypeId);
     const nextUrl = nextProductTypeId ? `/editor/product-types/edit/${encodeURIComponent(nextProductTypeId)}` : '/editor/product-types/edit';
     if (`${window.location.pathname}${window.location.search}${window.location.hash}` === nextUrl) return;
-    void goto(nextUrl, { replaceState: true, noScroll: true, keepFocus: true });
+    void goto(nextUrl, { replace: true, reset: false, });
   }
 
   function productTypeViewerUrl(productTypeId = selectedProductType?.id) {

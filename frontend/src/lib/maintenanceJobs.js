@@ -1,4 +1,4 @@
-import { getMaintenanceJob } from '$lib/api.js';
+import { getMaintenanceJob } from '#lib/api.js';
 
 function delay(ms) {
   return new Promise((resolve) => {

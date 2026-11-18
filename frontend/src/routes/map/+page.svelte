@@ -4,7 +4,7 @@
 
   onMount(() => {
     const search = window.location.search || '';
-    goto(`/viewer${search}`, { replaceState: true });
+    goto(`/viewer${search}`, { replace: true });
   });
 </script>
 

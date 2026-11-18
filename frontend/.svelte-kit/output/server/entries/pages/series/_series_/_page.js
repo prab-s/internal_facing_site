@@ -1,20 +1,18 @@
+import { b as getPublicSeries } from "../../../../chunks/api.js";
 import { error } from "@sveltejs/kit";
-import { x as getPublicSeries } from "../../../../chunks/api.js";
+// src/routes/series/[series]/+page.js
 async function load({ fetch, params }) {
-  const seriesIdentifier = params.series;
-  try {
-    const series = await getPublicSeries(seriesIdentifier, fetch);
-    return {
-      seriesIdentifier,
-      series
-    };
-  } catch (err) {
-    if (err?.status === 404) {
-      throw error(404, "Series not found.");
-    }
-    throw error(err?.status || 500, err?.message || "Unable to load the series.");
-  }
+	const seriesIdentifier = params.series;
+	try {
+		return {
+			seriesIdentifier,
+			series: await getPublicSeries(seriesIdentifier, fetch)
+		};
+	} catch (err) {
+		if (err?.status === 404) throw error(404, "Series not found.");
+		throw error(err?.status || 500, err?.message || "Unable to load the series.");
+	}
 }
-export {
-  load
-};
+export { load };
+
+//# sourceMappingURL=_page.js.map

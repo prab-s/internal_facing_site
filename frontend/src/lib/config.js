@@ -1,6 +1,6 @@
-import { browser } from '$app/environment';
+import { browser } from '$app/env';
 import { writable } from 'svelte/store';
-export { getChartTheme } from '$lib/chartTheme.js';
+export { getChartTheme } from '#lib/chartTheme.js';
 
 /**
  * Centralised API base URL. Change this for deployment (e.g. to relative /api or full URL).

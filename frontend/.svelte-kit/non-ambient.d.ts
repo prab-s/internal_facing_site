@@ -38,47 +38,47 @@ declare module "$app/types" {
 			"/products/[product]": { product: string };
 			"/series/[series]": { series: string };
 			"/viewer/[tab]": { tab: string };
-			"/viewer/[tab]/[[record]]": { tab: string; record?: string }
+			"/viewer/[tab]/[[record]]": { tab: string; record?: string | undefined }
 		};
 		LayoutParams(): {
-			"/": { product?: string; product_type?: string; series?: string; tab?: string; record?: string };
+			"/": { product?: string | undefined; product_type?: string | undefined; series?: string | undefined; tab?: string | undefined; record?: string | undefined };
 			"/bulk-actions": Record<string, never>;
 			"/bulk-import": Record<string, never>;
 			"/catalogue": Record<string, never>;
 			"/cms-experimental": Record<string, never>;
 			"/cms": Record<string, never>;
-			"/editor": { product?: string; product_type?: string; series?: string };
+			"/editor": { product?: string | undefined; product_type?: string | undefined; series?: string | undefined };
 			"/editor/create": Record<string, never>;
-			"/editor/edit": { product?: string };
+			"/editor/edit": { product?: string | undefined };
 			"/editor/edit/[product]": { product: string };
-			"/editor/product-types": { product_type?: string };
+			"/editor/product-types": { product_type?: string | undefined };
 			"/editor/product-types/create": Record<string, never>;
-			"/editor/product-types/edit": { product_type?: string };
+			"/editor/product-types/edit": { product_type?: string | undefined };
 			"/editor/product-types/edit/[product_type]": { product_type: string };
 			"/editor/product": Record<string, never>;
 			"/editor/product/create": Record<string, never>;
 			"/editor/product/edit": Record<string, never>;
 			"/editor/quote-requests": Record<string, never>;
-			"/editor/series": { series?: string };
+			"/editor/series": { series?: string | undefined };
 			"/editor/series/create": Record<string, never>;
-			"/editor/series/edit": { series?: string };
+			"/editor/series/edit": { series?: string | undefined };
 			"/editor/series/edit/[series]": { series: string };
 			"/enquiries": Record<string, never>;
 			"/entry": Record<string, never>;
 			"/map": Record<string, never>;
-			"/products": { product_type?: string; product?: string };
-			"/products/type": { product_type?: string };
+			"/products": { product_type?: string | undefined; product?: string | undefined };
+			"/products/type": { product_type?: string | undefined };
 			"/products/type/[product_type]": { product_type: string };
 			"/products/[product]": { product: string };
 			"/quotes": Record<string, never>;
-			"/series": { series?: string };
+			"/series": { series?: string | undefined };
 			"/series/[series]": { series: string };
 			"/setup": Record<string, never>;
 			"/template-builder-v2": Record<string, never>;
 			"/template-builder": Record<string, never>;
-			"/viewer": { tab?: string; record?: string };
-			"/viewer/[tab]": { tab: string; record?: string };
-			"/viewer/[tab]/[[record]]": { tab: string; record?: string }
+			"/viewer": { tab?: string | undefined; record?: string | undefined };
+			"/viewer/[tab]": { tab: string; record?: string | undefined };
+			"/viewer/[tab]/[[record]]": { tab: string; record?: string | undefined }
 		};
 		Pathname(): "/" | "/bulk-actions" | "/bulk-import" | "/catalogue" | "/cms-experimental" | "/cms" | "/editor" | "/editor/create" | "/editor/edit" | `/editor/edit/${string}` & {} | "/editor/product-types" | "/editor/product-types/create" | "/editor/product-types/edit" | `/editor/product-types/edit/${string}` & {} | "/editor/quote-requests" | "/editor/series" | "/editor/series/create" | "/editor/series/edit" | `/editor/series/edit/${string}` & {} | "/enquiries" | "/entry" | "/map" | "/products" | `/products/type/${string}` & {} | `/products/${string}` & {} | "/quotes" | `/series/${string}` & {} | "/setup" | "/template-builder-v2" | "/template-builder" | "/viewer" | `/viewer/${string}${string}` & {};
 		ResolvedPathname(): `${"" | `/${string}`}${ReturnType<AppTypes['Pathname']>}`;

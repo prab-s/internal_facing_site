@@ -1,0 +1,40 @@
+# Run image IDs selected and verified by scripts/run_sit_containers.sh.
+services:
+  app:
+    image: ${SIT_APP_IMAGE:-localhost/fan-graphs:latest}
+    pull_policy: never
+    container_name: fan-graphs-sit-app
+    env_file: ${SIT_ENV_FILE:-.env.sit}
+    environment:
+      DATABASE_URL: ${SIT_CONTAINER_DATABASE_URL:?Set by scripts/run_sit_containers.sh}
+      PUBLIC_CATALOGUE_SITE_URL: http://customer_facing:8004
+      SECURITY_CONFIGURATION_STRICT: "false"
+    ports:
+      - "8001:8000"
+      - "8002:8000"
+    volumes:
+      - ./data:/app/data:Z
+      - ./templates:/app/templates:Z
+    extra_hosts:
+      - "host.containers.internal:host-gateway"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health')"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+  customer_facing:
+    image: ${SIT_PUBLIC_IMAGE:-localhost/vent-tech-catalogue:latest}
+    pull_policy: never
+    container_name: vent-tech-catalogue-sit
+    env_file: ${SIT_ENV_FILE:-.env.sit}
+    environment:
+      BACKEND_API_BASE_URL: http://app:8000
+      PUBLIC_SITE_URL: ${SIT_PUBLIC_URL:-http://127.0.0.1:8005}
+      SITE_NAME: Vent-tech catalogue (SIT)
+      SECURITY_CONFIGURATION_STRICT: "false"
+      CATALOGUE_CACHE_PATH: /tmp/vent-tech-sit-catalogue-cache.json
+    ports:
+      - "8005:8004"
+    depends_on:
+      app:
+        condition: service_healthy

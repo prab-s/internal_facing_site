@@ -1,0 +1,1 @@
+import{n as e}from"../chunks/XKyaHtl9.js";import{n as t}from"../chunks/B88OgJ-8.js";var n=e({load:()=>r});function r({url:e}){let n=e.searchParams.toString();throw t(307,`/cms${n?`?${n}`:``}`)}export{n as universal};

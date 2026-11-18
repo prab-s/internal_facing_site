@@ -1,288 +1,253 @@
-import { A as API_BASE } from "./config.js";
+import { t as API_BASE } from "./config.js";
+// src/lib/api.js
 function url(path) {
-  return `${API_BASE}${path}`;
+	return `${API_BASE}${path}`;
 }
-let csrfToken = "";
+var csrfToken = "";
 async function ensureCsrfToken(fetchImpl, force = false) {
-  if (csrfToken && !force) return;
-  const response = await fetchImpl(url("/auth/session"), { credentials: "include" });
-  if (response.ok) {
-    const payload = await response.json();
-    csrfToken = payload?.csrf_token || "";
-  }
+	if (csrfToken && !force) return;
+	const response = await fetchImpl(url("/auth/session"), { credentials: "include" });
+	if (response.ok) csrfToken = (await response.json())?.csrf_token || "";
 }
 async function apiFetch(path, options = {}, fetchImpl = fetch) {
-  const method = String(options.method || "GET").toUpperCase();
-  if (method !== "GET" && method !== "HEAD" && method !== "OPTIONS" && !path.endsWith("/auth/session")) {
-    await ensureCsrfToken(fetchImpl);
-  }
-  const headers = new Headers(options.headers || {});
-  if (!headers.has("Accept")) headers.set("Accept", "application/json");
-  if (csrfToken && method !== "GET" && method !== "HEAD" && method !== "OPTIONS") {
-    headers.set("X-CSRF-Token", csrfToken);
-  }
-  let response = await fetchImpl(url(path), {
-    ...options,
-    credentials: "include",
-    headers
-  });
-  if (response.status === 403 && method !== "GET" && method !== "HEAD" && method !== "OPTIONS") {
-    let detail = "";
-    try {
-      detail = (await response.clone().json())?.detail || "";
-    } catch {
-      detail = "";
-    }
-    if (detail === "CSRF validation failed.") {
-      csrfToken = "";
-      await ensureCsrfToken(fetchImpl, true);
-      if (csrfToken) headers.set("X-CSRF-Token", csrfToken);
-      response = await fetchImpl(url(path), {
-        ...options,
-        credentials: "include",
-        headers
-      });
-    }
-  }
-  if (!response.ok) {
-    const contentType = response.headers.get("content-type") || "";
-    const rawText = await response.text();
-    const fallbackMessage = "The request could not be completed. Please try again.";
-    let message = "";
-    if (contentType.includes("application/json")) {
-      try {
-        const payload = JSON.parse(rawText);
-        if (typeof payload?.detail === "string") {
-          message = payload.detail;
-        } else if (Array.isArray(payload?.detail)) {
-          message = payload.detail.map((item) => {
-            const location = Array.isArray(item?.loc) ? item.loc.filter(Boolean).join(".") : "";
-            const prefix = location ? `${location}: ` : "";
-            return `${prefix}${item?.msg || "Invalid value"}`;
-          }).join("; ");
-        } else if (typeof payload?.message === "string") {
-          message = payload.message;
-        }
-      } catch {
-        message = "";
-      }
-    } else if (!contentType.includes("text/html")) {
-      message = rawText;
-    }
-    message = String(message || fallbackMessage).trim();
-    if (/<\/?[a-z][^>]*>/i.test(message)) message = fallbackMessage;
-    const error = new Error(message.slice(0, 500));
-    error.status = response.status;
-    throw error;
-  }
-  return response;
+	const method = String(options.method || "GET").toUpperCase();
+	if (method !== "GET" && method !== "HEAD" && method !== "OPTIONS" && !path.endsWith("/auth/session")) await ensureCsrfToken(fetchImpl);
+	const headers = new Headers(options.headers || {});
+	if (!headers.has("Accept")) headers.set("Accept", "application/json");
+	if (csrfToken && method !== "GET" && method !== "HEAD" && method !== "OPTIONS") headers.set("X-CSRF-Token", csrfToken);
+	let response = await fetchImpl(url(path), {
+		...options,
+		credentials: "include",
+		headers
+	});
+	if (response.status === 403 && method !== "GET" && method !== "HEAD" && method !== "OPTIONS") {
+		let detail = "";
+		try {
+			detail = (await response.clone().json())?.detail || "";
+		} catch {
+			detail = "";
+		}
+		if (detail === "CSRF validation failed.") {
+			csrfToken = "";
+			await ensureCsrfToken(fetchImpl, true);
+			if (csrfToken) headers.set("X-CSRF-Token", csrfToken);
+			response = await fetchImpl(url(path), {
+				...options,
+				credentials: "include",
+				headers
+			});
+		}
+	}
+	if (!response.ok) {
+		const contentType = response.headers.get("content-type") || "";
+		const rawText = await response.text();
+		const fallbackMessage = "The request could not be completed. Please try again.";
+		let message = "";
+		if (contentType.includes("application/json")) try {
+			const payload = JSON.parse(rawText);
+			if (typeof payload?.detail === "string") message = payload.detail;
+			else if (Array.isArray(payload?.detail)) message = payload.detail.map((item) => {
+				const location = Array.isArray(item?.loc) ? item.loc.filter(Boolean).join(".") : "";
+				return `${location ? `${location}: ` : ""}${item?.msg || "Invalid value"}`;
+			}).join("; ");
+			else if (typeof payload?.message === "string") message = payload.message;
+		} catch {
+			message = "";
+		}
+		else if (!contentType.includes("text/html")) message = rawText;
+		message = String(message || fallbackMessage).trim();
+		if (/<\/?[a-z][^>]*>/i.test(message)) message = fallbackMessage;
+		const error = new Error(message.slice(0, 500));
+		error.status = response.status;
+		throw error;
+	}
+	return response;
 }
 async function getAuthSession() {
-  const r = await apiFetch("/auth/session");
-  const payload = await r.json();
-  csrfToken = payload?.csrf_token || csrfToken;
-  return payload;
+	const payload = await (await apiFetch("/auth/session")).json();
+	csrfToken = payload?.csrf_token || csrfToken;
+	return payload;
 }
 async function login(username, password) {
-  csrfToken = "";
-  const r = await apiFetch("/auth/login", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ username, password })
-  });
-  const payload = await r.json();
-  csrfToken = payload?.csrf_token || csrfToken;
-  return payload;
+	csrfToken = "";
+	const payload = await (await apiFetch("/auth/login", {
+		method: "POST",
+		headers: { "Content-Type": "application/json" },
+		body: JSON.stringify({
+			username,
+			password
+		})
+	})).json();
+	csrfToken = payload?.csrf_token || csrfToken;
+	return payload;
 }
 async function logout() {
-  const r = await apiFetch("/auth/logout", {
-    method: "POST"
-  });
-  const payload = await r.json();
-  csrfToken = payload?.csrf_token || "";
-  return payload;
+	const payload = await (await apiFetch("/auth/logout", { method: "POST" })).json();
+	csrfToken = payload?.csrf_token || "";
+	return payload;
 }
 async function getProducts(params = {}) {
-  const sp = new URLSearchParams(params).toString();
-  const r = await apiFetch("/products" + (sp ? "?" + sp : ""));
-  return r.json();
+	const sp = new URLSearchParams(params).toString();
+	return (await apiFetch("/products" + (sp ? "?" + sp : ""))).json();
+}
+async function getProductSelectorOptions(params = {}) {
+	const sp = new URLSearchParams(params).toString();
+	return (await apiFetch("/products/selector" + (sp ? "?" + sp : ""))).json();
 }
 async function getProductTypes() {
-  const r = await apiFetch("/product-types");
-  return r.json();
+	return (await apiFetch("/product-types")).json();
 }
 async function getProductTypePdfContext(id) {
-  const r = await apiFetch(`/product-types/${id}/pdf-context`);
-  return r.json();
+	return (await apiFetch(`/product-types/${id}/pdf-context`)).json();
+}
+async function getTemplates() {
+	return (await apiFetch("/templates")).json();
+}
+async function getCmsPages() {
+	return (await apiFetch("/cms/pages")).json();
+}
+async function getCmsNavigation() {
+	return (await apiFetch("/cms/navigation")).json();
 }
 async function getSeries(params = {}) {
-  const sp = new URLSearchParams(params).toString();
-  const r = await apiFetch("/series" + (sp ? "?" + sp : ""));
-  return r.json();
+	const sp = new URLSearchParams(params).toString();
+	return (await apiFetch("/series" + (sp ? "?" + sp : ""))).json();
+}
+async function getQuoteRequestNotificationSettings() {
+	return (await apiFetch("/settings/quote-request-notifications")).json();
+}
+async function getSmtpSettings() {
+	return (await apiFetch("/settings/smtp")).json();
 }
 async function getSeriesById(id) {
-  const r = await apiFetch(`/series/${encodeURIComponent(String(id))}`);
-  return r.json();
+	return (await apiFetch(`/series/${encodeURIComponent(String(id))}`)).json();
 }
 async function getPublicSeries(seriesIdentifier, fetchImpl = fetch) {
-  const r = await apiFetch(`/public/series/${encodeURIComponent(seriesIdentifier)}`, {}, fetchImpl);
-  return r.json();
+	return (await apiFetch(`/public/series/${encodeURIComponent(seriesIdentifier)}`, {}, fetchImpl)).json();
 }
 async function getPublicProductTypes(fetchImpl = fetch) {
-  const r = await apiFetch("/public/product-types", {}, fetchImpl);
-  return r.json();
+	return (await apiFetch("/public/product-types", {}, fetchImpl)).json();
 }
 async function getPublicProducts(params = {}, fetchImpl = fetch) {
-  const sp = new URLSearchParams(params).toString();
-  const r = await apiFetch("/public/products" + (sp ? `?${sp}` : ""), {}, fetchImpl);
-  return r.json();
+	const sp = new URLSearchParams(params).toString();
+	return (await apiFetch("/public/products" + (sp ? `?${sp}` : ""), {}, fetchImpl)).json();
 }
 async function getPublicProduct(productIdentifier, fetchImpl = fetch) {
-  const r = await apiFetch(`/public/products/${encodeURIComponent(productIdentifier)}`, {}, fetchImpl);
-  return r.json();
+	return (await apiFetch(`/public/products/${encodeURIComponent(productIdentifier)}`, {}, fetchImpl)).json();
 }
 async function uploadSeriesImages(seriesId, files) {
-  const formData = new FormData();
-  for (const file of files) {
-    formData.append("files", file);
-  }
-  const r = await apiFetch(`/series/${seriesId}/series-images`, {
-    method: "POST",
-    body: formData
-  });
-  return r.json();
+	const formData = new FormData();
+	for (const file of files) formData.append("files", file);
+	return (await apiFetch(`/series/${seriesId}/series-images`, {
+		method: "POST",
+		body: formData
+	})).json();
 }
 async function reorderSeriesImages(seriesId, imageIds) {
-  const r = await apiFetch(`/series/${seriesId}/series-images/reorder`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ image_ids: imageIds })
-  });
-  return r.json();
+	return (await apiFetch(`/series/${seriesId}/series-images/reorder`, {
+		method: "POST",
+		headers: { "Content-Type": "application/json" },
+		body: JSON.stringify({ image_ids: imageIds })
+	})).json();
 }
 async function deleteSeriesImage(seriesId, imageId) {
-  const r = await apiFetch(`/series/${seriesId}/series-images/${imageId}`, {
-    method: "DELETE"
-  });
-  return r.json();
+	return (await apiFetch(`/series/${seriesId}/series-images/${imageId}`, { method: "DELETE" })).json();
 }
 function associatedDocumentsPath(ownerType, ownerId, documentId = "") {
-  const collection = {
-    product: "products",
-    product_type: "product-types",
-    series: "series"
-  }[ownerType] || ownerType;
-  return `/${collection}/${ownerId}/documents${documentId ? `/${documentId}` : ""}`;
+	return `/${{
+		product: "products",
+		product_type: "product-types",
+		series: "series"
+	}[ownerType] || ownerType}/${ownerId}/documents${documentId ? `/${documentId}` : ""}`;
 }
 async function getAssociatedDocuments(ownerType, ownerId) {
-  const r = await apiFetch(associatedDocumentsPath(ownerType, ownerId));
-  return r.json();
+	return (await apiFetch(associatedDocumentsPath(ownerType, ownerId))).json();
 }
 async function getProduct(id) {
-  const r = await apiFetch(`/products/${id}`);
-  return r.json();
+	return (await apiFetch(`/products/${id}`)).json();
 }
 async function updateProduct(id, body) {
-  const r = await apiFetch(`/products/${id}`, {
-    method: "PUT",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body)
-  });
-  return r.json();
+	return (await apiFetch(`/products/${id}`, {
+		method: "PUT",
+		headers: { "Content-Type": "application/json" },
+		body: JSON.stringify(body)
+	})).json();
 }
 async function getRpmLines(productId) {
-  const r = await apiFetch(`/products/${productId}/rpm-lines`);
-  return r.json();
+	return (await apiFetch(`/products/${productId}/rpm-lines`)).json();
 }
 async function getRpmPoints(productId) {
-  const r = await apiFetch(`/products/${productId}/rpm-points`);
-  return r.json();
+	return (await apiFetch(`/products/${productId}/rpm-points`)).json();
 }
 async function getEfficiencyPoints(productId) {
-  const r = await apiFetch(`/products/${productId}/efficiency-points`);
-  return r.json();
+	return (await apiFetch(`/products/${productId}/efficiency-points`)).json();
 }
 async function refreshGraphImage(productId) {
-  const r = await apiFetch(`/products/${productId}/graph-image/refresh`, {
-    method: "POST"
-  });
-  return r.json();
+	return (await apiFetch(`/products/${productId}/graph-image/refresh`, { method: "POST" })).json();
 }
 async function startRefreshProductPdfJob(productId) {
-  const r = await apiFetch(`/maintenance/jobs/products/${productId}/pdf/refresh`, {
-    method: "POST"
-  });
-  return r.json();
+	return (await apiFetch(`/maintenance/jobs/products/${productId}/pdf/refresh`, { method: "POST" })).json();
 }
 async function getProductChartData(productId) {
-  const [rpmLines, rpmPoints, efficiencyPoints] = await Promise.all([
-    getRpmLines(productId),
-    getRpmPoints(productId),
-    getEfficiencyPoints(productId)
-  ]);
-  return { rpmLines, rpmPoints, efficiencyPoints };
+	const [rpmLines, rpmPoints, efficiencyPoints] = await Promise.all([
+		getRpmLines(productId),
+		getRpmPoints(productId),
+		getEfficiencyPoints(productId)
+	]);
+	return {
+		rpmLines,
+		rpmPoints,
+		efficiencyPoints
+	};
 }
 async function uploadProductImages(productId, files) {
-  const formData = new FormData();
-  for (const file of files) {
-    formData.append("files", file);
-  }
-  const r = await apiFetch(`/products/${productId}/product-images`, {
-    method: "POST",
-    body: formData
-  });
-  return r.json();
+	const formData = new FormData();
+	for (const file of files) formData.append("files", file);
+	return (await apiFetch(`/products/${productId}/product-images`, {
+		method: "POST",
+		body: formData
+	})).json();
 }
 async function reorderProductImages(productId, imageIds) {
-  const r = await apiFetch(`/products/${productId}/product-images/reorder`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ image_ids: imageIds })
-  });
-  return r.json();
+	return (await apiFetch(`/products/${productId}/product-images/reorder`, {
+		method: "POST",
+		headers: { "Content-Type": "application/json" },
+		body: JSON.stringify({ image_ids: imageIds })
+	})).json();
 }
 async function deleteProductImage(productId, imageId) {
-  const r = await apiFetch(`/products/${productId}/product-images/${imageId}`, {
-    method: "DELETE"
-  });
-  return r.json();
+	return (await apiFetch(`/products/${productId}/product-images/${imageId}`, { method: "DELETE" })).json();
+}
+async function startRegenerateEverythingJob() {
+	return (await apiFetch("/maintenance/jobs/regenerate-everything", { method: "POST" })).json();
+}
+async function startDeleteAllGraphImagesJob() {
+	return (await apiFetch("/maintenance/jobs/graph-images/clear", { method: "POST" })).json();
+}
+async function listFileManagerEntries(rootName, path = "") {
+	const sp = new URLSearchParams();
+	if (path) sp.set("path", path);
+	return (await apiFetch(`/file-manager/${rootName}` + (sp.toString() ? `?${sp.toString()}` : ""))).json();
 }
 async function getMaintenanceJob(jobId) {
-  const r = await apiFetch(`/maintenance/jobs/${jobId}`);
-  return r.json();
+	return (await apiFetch(`/maintenance/jobs/${jobId}`)).json();
+}
+async function getRegenerationOverview() {
+	return (await apiFetch("/maintenance/regeneration/overview")).json();
+}
+async function cancelMaintenanceJob(jobId) {
+	return (await apiFetch(`/maintenance/jobs/${jobId}/cancel`, { method: "POST" })).json();
+}
+async function downloadMaintenanceJobFile(jobId) {
+	const r = await apiFetch(`/maintenance/jobs/${jobId}/download`);
+	return {
+		blob: await r.blob(),
+		filename: (r.headers.get("content-disposition") || "").match(/filename=\"?([^\";]+)\"?/i)?.[1] || "internal_facing_backup.zip"
+	};
 }
 async function getUsers() {
-  const r = await apiFetch("/users");
-  return r.json();
+	return (await apiFetch("/users")).json();
 }
-export {
-  getProductTypes as A,
-  getProductChartData as B,
-  getProductTypePdfContext as C,
-  reorderProductImages as a,
-  uploadProductImages as b,
-  getProduct as c,
-  deleteProductImage as d,
-  getRpmLines as e,
-  getRpmPoints as f,
-  getProducts as g,
-  getEfficiencyPoints as h,
-  getSeriesById as i,
-  deleteSeriesImage as j,
-  reorderSeriesImages as k,
-  uploadSeriesImages as l,
-  logout as m,
-  login as n,
-  getAuthSession as o,
-  getMaintenanceJob as p,
-  getAssociatedDocuments as q,
-  refreshGraphImage as r,
-  startRefreshProductPdfJob as s,
-  getPublicProductTypes as t,
-  updateProduct as u,
-  getPublicProducts as v,
-  getPublicProduct as w,
-  getPublicSeries as x,
-  getSeries as y,
-  getUsers as z
-};
+export { listFileManagerEntries as A, uploadProductImages as B, getRpmLines as C, getSmtpSettings as D, getSeriesById as E, reorderSeriesImages as F, startDeleteAllGraphImagesJob as I, startRefreshProductPdfJob as L, logout as M, refreshGraphImage as N, getTemplates as O, reorderProductImages as P, startRegenerateEverythingJob as R, getRegenerationOverview as S, getSeries as T, uploadSeriesImages as V, getPublicProduct as _, getAssociatedDocuments as a, getPublicSeries as b, getCmsPages as c, getProduct as d, getProductChartData as f, getProducts as g, getProductTypes as h, downloadMaintenanceJobFile as i, login as j, getUsers as k, getEfficiencyPoints as l, getProductTypePdfContext as m, deleteProductImage as n, getAuthSession as o, getProductSelectorOptions as p, deleteSeriesImage as r, getCmsNavigation as s, cancelMaintenanceJob as t, getMaintenanceJob as u, getPublicProductTypes as v, getRpmPoints as w, getQuoteRequestNotificationSettings as x, getPublicProducts as y, updateProduct as z };
+
+//# sourceMappingURL=api.js.map

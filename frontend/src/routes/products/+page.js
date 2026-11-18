@@ -1,5 +1,5 @@
 import { error } from '@sveltejs/kit';
-import { getPublicProductTypes, getPublicProducts } from '$lib/api.js';
+import { getPublicProductTypes, getPublicProducts } from '#lib/api.js';
 
 export async function load({ fetch, url }) {
   try {

@@ -1,0 +1,1 @@
+{"version":3,"file":"_page.js","names":[],"sources":["../../../../../../../../src/routes/editor/edit/[product]/+page.js"],"sourcesContent":["export async function load({ fetch, params }) {\n  const product = params.product || '';\n\n  return {\n    product\n  };\n}\n"],"mappings":";AAAA,eAAsB,KAAK,EAAE,OAAO,UAAU;CAG5C,OAAO,EACL,SAHc,OAAO,WAAW,GAIlC;AACF"}

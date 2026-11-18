@@ -1,0 +1,72 @@
+{
+	"/": [],
+	"/bulk-actions": [],
+	"/bulk-import": [
+		"src/routes/bulk-import/+page.js"
+	],
+	"/catalogue": [],
+	"/cms-experimental": [
+		"src/routes/cms-experimental/+page.js"
+	],
+	"/cms": [],
+	"/editor": [],
+	"/editor/create": [],
+	"/editor/edit": [
+		"src/routes/editor/edit/+page.js"
+	],
+	"/editor/edit/[product]": [
+		"src/routes/editor/edit/[product]/+page.js"
+	],
+	"/editor/product-types": [
+		"src/routes/editor/product-types/+page.js"
+	],
+	"/editor/product-types/create": [],
+	"/editor/product-types/edit": [
+		"src/routes/editor/product-types/edit/+page.js"
+	],
+	"/editor/product-types/edit/[product_type]": [
+		"src/routes/editor/product-types/edit/[product_type]/+page.js"
+	],
+	"/editor/quote-requests": [
+		"src/routes/editor/quote-requests/+page.js"
+	],
+	"/editor/series": [
+		"src/routes/editor/series/+page.js"
+	],
+	"/editor/series/create": [],
+	"/editor/series/edit": [
+		"src/routes/editor/series/edit/+page.js"
+	],
+	"/editor/series/edit/[series]": [
+		"src/routes/editor/series/edit/[series]/+page.js"
+	],
+	"/enquiries": [
+		"src/routes/enquiries/+page.js"
+	],
+	"/entry": [],
+	"/map": [],
+	"/products": [
+		"src/routes/products/+page.js"
+	],
+	"/products/type/[product_type]": [
+		"src/routes/products/type/[product_type]/+page.js"
+	],
+	"/products/[product]": [
+		"src/routes/products/[product]/+page.js"
+	],
+	"/quotes": [
+		"src/routes/quotes/+page.js"
+	],
+	"/series/[series]": [
+		"src/routes/series/[series]/+page.js"
+	],
+	"/setup": [],
+	"/template-builder-v2": [],
+	"/template-builder": [],
+	"/viewer": [
+		"src/routes/viewer/+page.js"
+	],
+	"/viewer/[tab]/[[record]]": [
+		"src/routes/viewer/[tab]/[[record]]/+page.js"
+	]
+}

@@ -1,12 +1,12 @@
 <script>
-  import { browser } from '$app/environment';
+  import { browser } from '$app/env';
   import { goto } from '$app/navigation';
   import { onMount } from 'svelte';
-  import RichTextEditor from '$lib/editor/RichTextEditor.svelte';
-  import BackgroundControls from '$lib/editor/BackgroundControls.svelte';
-  import SectionAppearanceControls from '$lib/editor/SectionAppearanceControls.svelte';
-  import ActionEditor from '$lib/editor/ActionEditor.svelte';
-  import { getCmsPages, createCmsPage, deleteCmsPage, getCmsNavigation, updateCmsPage, publishCmsPage, updateCmsNavigation } from '$lib/api.js';
+  import RichTextEditor from '#lib/editor/RichTextEditor.svelte';
+  import BackgroundControls from '#lib/editor/BackgroundControls.svelte';
+  import SectionAppearanceControls from '#lib/editor/SectionAppearanceControls.svelte';
+  import ActionEditor from '#lib/editor/ActionEditor.svelte';
+  import { getCmsPages, createCmsPage, deleteCmsPage, getCmsNavigation, updateCmsPage, publishCmsPage, updateCmsNavigation } from '#lib/api.js';
 
   let pageNames = ['About Us', 'Contact', 'Engineering Services', 'Past Projects'];
   const sectionTypes = [
@@ -52,7 +52,7 @@
   }
   function pageSlugForName(name) { return cmsPages.find((page) => page.label === name)?.slug || ({ 'About Us': 'about-us', Contact: 'contact', 'Engineering Services': 'engineering-services', 'Past Projects': 'past-projects' }[name] || ''); }
   function selectPageFromLocation(response) { const requestedSlug = browser ? new URLSearchParams(window.location.search).get('page') : ''; const requested = response.find((page) => page.slug === requestedSlug); const knownNames = { 'about-us': 'About Us', contact: 'Contact', 'engineering-services': 'Engineering Services', 'past-projects': 'Past Projects' }; return requested ? (knownNames[requested.slug] || requested.label) : pageNames[0]; }
-  function syncPageUrl(name) { if (!browser) return; const slug = pageSlugForName(name); if (slug) goto(`/cms?page=${encodeURIComponent(slug)}`, { replaceState: true, keepFocus: true, noScroll: true }); }
+  function syncPageUrl(name) { if (!browser) return; const slug = pageSlugForName(name); if (slug) goto(`/cms?page=${encodeURIComponent(slug)}`, { replace: true, reset: false }); }
 
   function pageSections(page) {
     if (page === 'About Us') return [

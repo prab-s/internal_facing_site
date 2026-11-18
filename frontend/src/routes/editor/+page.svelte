@@ -1,5 +1,5 @@
 <script>
-  import ManagePageShell from '$lib/editor/ManagePageShell.svelte';
+  import ManagePageShell from '#lib/editor/ManagePageShell.svelte';
 </script>
 
 <svelte:head>

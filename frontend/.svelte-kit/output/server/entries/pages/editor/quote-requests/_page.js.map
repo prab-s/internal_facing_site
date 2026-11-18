@@ -1,0 +1,1 @@
+{"version":3,"file":"_page.js","names":[],"sources":["../../../../../../../src/routes/editor/quote-requests/+page.js"],"sourcesContent":["import { redirect } from '@sveltejs/kit';\n\nexport function load() {\n  throw redirect(302, '/enquiries');\n}\n"],"mappings":";;AAEA,SAAgB,OAAO;CACrB,MAAM,SAAS,KAAK,YAAY;AAClC"}

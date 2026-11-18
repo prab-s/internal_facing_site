@@ -1,3 +1,4 @@
+import { attachCurveLabelHighlighting } from './curveLabelHighlighting.js';
 import { getChartTheme } from './chartTheme.js';
 import { buildFullChartOption } from './fullChart.js';
 import { filterSeriesGraphPayload, seriesGraphFilterRanges } from './seriesGraphFilters.js';
@@ -84,6 +85,13 @@ function attachPublicHoverTracking(chart, baseOption) {
   const buildCursorGraphicUpdate = (coords, visible) => {
     const graphic = Array.isArray(baseOption?.graphic) ? baseOption.graphic : null;
     if (!graphic) return null;
+    if (!visible) {
+      return { graphic: graphic.map((element) =>
+        String(element?.id ?? '') === CURSOR_GRAPHIC_ID
+          ? { ...element, invisible: true }
+          : element
+      ) };
+    }
     if (!Array.isArray(coords)) return null;
 
     const [x, y] = chart.convertToPixel({ xAxisIndex: 0, yAxisIndex: 0 }, coords);
@@ -148,6 +156,31 @@ function attachPublicHoverTracking(chart, baseOption) {
 
   zr.on('mousemove', updateHoverCoords);
   zr.on('globalout', clearHoverCoords);
+  return () => {
+    if (cursorGraphicFrame !== null) window.cancelAnimationFrame(cursorGraphicFrame);
+    zr.off('mousemove', updateHoverCoords);
+    zr.off('globalout', clearHoverCoords);
+    window.__ECHARTS_HOVER_COORDS__ = null;
+  };
+}
+
+function attachPublicResizeTracking(chart, host) {
+  let frame = null;
+  const scheduleResize = () => {
+    if (frame !== null) return;
+    frame = window.requestAnimationFrame(() => {
+      frame = null;
+      chart.resize();
+    });
+  };
+  const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(scheduleResize);
+  observer?.observe(host);
+  window.addEventListener('resize', scheduleResize);
+  return () => {
+    observer?.disconnect();
+    window.removeEventListener('resize', scheduleResize);
+    if (frame !== null) window.cancelAnimationFrame(frame);
+  };
 }
 
 function raiseSolidLinesAboveDashedLines(option) {
@@ -178,7 +211,19 @@ export function renderPublicProductGraph({ host, payload, echarts, themeName }) 
   const chart = echarts.init(host, null, { renderer: 'canvas' });
   chart.setOption(normalizeOption(chart, option), { notMerge: true, lazyUpdate: false });
   window.__CUSTOMER_FACING_GRAPH_CHART__ = chart;
-  attachPublicHoverTracking(chart, option);
+  const stopLabels = attachCurveLabelHighlighting(chart);
+  const stopHover = attachPublicHoverTracking(chart, option);
+  const stopResize = attachPublicResizeTracking(chart, host);
+  const dispose = chart.dispose.bind(chart);
+  let disposed = false;
+  chart.dispose = () => {
+    if (disposed) return;
+    disposed = true;
+    stopLabels();
+    stopHover?.();
+    stopResize();
+    dispose();
+  };
   return chart;
 }
 

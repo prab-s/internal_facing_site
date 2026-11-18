@@ -1,7 +1,7 @@
 <script>
   import { beforeNavigate, goto } from '$app/navigation';
   import { onDestroy, onMount } from 'svelte';
-  import { browser } from '$app/environment';
+  import { browser } from '$app/env';
   import {
     getProductChartData,
     getProduct,
@@ -16,16 +16,16 @@
     startRefreshProductTypePdfJob,
     refreshSeriesGraphImage,
     startRefreshSeriesPdfJob
-  } from '$lib/api.js';
-  import ECharts from '$lib/ECharts.svelte';
-  import { getChartTheme, theme } from '$lib/config.js';
-  import { getDescriptionSections } from '$lib/descriptionSections.js';
-  import { buildFullChartOption } from '$lib/fullChart.js';
-  import JobProgressPanel from '$lib/JobProgressPanel.svelte';
-  import SeriesNamesBadgeList from '$lib/editor/SeriesNamesBadgeList.svelte';
-  import AssociatedDocumentsPanel from '$lib/editor/AssociatedDocumentsPanel.svelte';
-  import { runMaintenanceJob } from '$lib/maintenanceJobs.js';
-  import { fanAcousticVariant } from '$lib/fanAcoustic.js';
+  } from '#lib/api.js';
+  import ECharts from '#lib/ECharts.svelte';
+  import { getChartTheme, theme } from '#lib/config.js';
+  import { getDescriptionSections } from '#lib/descriptionSections.js';
+  import { buildFullChartOption } from '#lib/fullChart.js';
+  import JobProgressPanel from '#lib/JobProgressPanel.svelte';
+  import SeriesNamesBadgeList from '#lib/editor/SeriesNamesBadgeList.svelte';
+  import AssociatedDocumentsPanel from '#lib/editor/AssociatedDocumentsPanel.svelte';
+  import { runMaintenanceJob } from '#lib/maintenanceJobs.js';
+  import { fanAcousticVariant } from '#lib/fanAcoustic.js';
 
   export let data = {};
 
@@ -145,9 +145,8 @@
     const nextUrl = `${nextPath}${window.location.hash}`;
     if (`${window.location.pathname}${window.location.hash}` === nextUrl) return;
     void goto(nextUrl, {
-      replaceState: true,
-      keepFocus: true,
-      noScroll: true
+      replace: true,
+      reset: false
     }).catch(() => {});
   }
 

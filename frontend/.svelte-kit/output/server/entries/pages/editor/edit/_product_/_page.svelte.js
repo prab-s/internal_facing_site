@@ -1,32 +1,33 @@
-import { h as head, i as bind_props } from "../../../../../chunks/index2.js";
-import { M as ManagePageShell } from "../../../../../chunks/ManagePageShell.js";
-import { P as ProductWorkspace } from "../../../../../chunks/ProductWorkspace.js";
-import { f as fallback } from "../../../../../chunks/equality.js";
+import { o as head, r as bind_props } from "../../../../../chunks/server2.js";
+import { i as fallback } from "../../../../../chunks/utils.js";
+import { t as ManagePageShell } from "../../../../../chunks/ManagePageShell.js";
+import { t as ProductWorkspace } from "../../../../../chunks/ProductWorkspace.js";
+// src/routes/editor/edit/[product]/+page.svelte
 function _page($$renderer, $$props) {
-  $$renderer.component(($$renderer2) => {
-    let data = fallback($$props["data"], () => ({}), true);
-    head("1iof9vp", $$renderer2, ($$renderer3) => {
-      $$renderer3.title(($$renderer4) => {
-        $$renderer4.push(`<title>Edit Product — Editor</title>`);
-      });
-    });
-    ManagePageShell($$renderer2, {
-      eyebrow: "Manage product",
-      title: "Edit Product",
-      description: "Open an existing product and update its details, media, and graph data.",
-      backHref: "/editor",
-      backLabel: "Back to Editor",
-      children: ($$renderer3) => {
-        ProductWorkspace($$renderer3, {
-          initialMode: "editExisting",
-          initialProductId: data.product ?? ""
-        });
-      },
-      $$slots: { default: true }
-    });
-    bind_props($$props, { data });
-  });
+	$$renderer.component(($$renderer) => {
+		let data = fallback($$props["data"], () => ({}), true);
+		head("1iof9vp", $$renderer, ($$renderer) => {
+			$$renderer.title(($$renderer) => {
+				$$renderer.push(`<title>Edit Product — Editor</title>`);
+			});
+		});
+		ManagePageShell($$renderer, {
+			eyebrow: "Manage product",
+			title: "Edit Product",
+			description: "Open an existing product and update its details, media, and graph data.",
+			backHref: "/editor",
+			backLabel: "Back to Editor",
+			children: ($$renderer) => {
+				ProductWorkspace($$renderer, {
+					initialMode: "editExisting",
+					initialProductId: data.product ?? ""
+				});
+			},
+			$$slots: { default: true }
+		});
+		bind_props($$props, { data });
+	});
 }
-export {
-  _page as default
-};
+export { _page as default };
+
+//# sourceMappingURL=_page.svelte.js.map

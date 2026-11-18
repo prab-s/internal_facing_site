@@ -1,20 +1,18 @@
-import { h as head } from "../../../chunks/index2.js";
-import "@sveltejs/kit/internal";
-import "../../../chunks/exports.js";
+import { o as head } from "../../../chunks/server2.js";
 import "../../../chunks/utils.js";
-import "@sveltejs/kit/internal/server";
-import "../../../chunks/root.js";
-import "../../../chunks/state.svelte.js";
+import "../../../chunks/index-server.js";
+import "../../../chunks/navigation.js";
+// src/routes/template-builder/+page.svelte
 function _page($$renderer, $$props) {
-  $$renderer.component(($$renderer2) => {
-    head("yl845", $$renderer2, ($$renderer3) => {
-      $$renderer3.title(($$renderer4) => {
-        $$renderer4.push(`<title>CMS | Internal Facing</title>`);
-      });
-    });
-    $$renderer2.push(`<div class="alert alert-info">Redirecting to the CMS experience.</div>`);
-  });
+	$$renderer.component(($$renderer) => {
+		head("yl845", $$renderer, ($$renderer) => {
+			$$renderer.title(($$renderer) => {
+				$$renderer.push(`<title>CMS | Internal Facing</title>`);
+			});
+		});
+		$$renderer.push(`<div class="alert alert-info">Redirecting to the CMS experience.</div>`);
+	});
 }
-export {
-  _page as default
-};
+export { _page as default };
+
+//# sourceMappingURL=_page.svelte.js.map

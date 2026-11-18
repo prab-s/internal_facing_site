@@ -10,9 +10,9 @@
     refreshTemplates,
     updateTemplateFiles,
     uploadTemplateAsset
-  } from '$lib/api.js';
-  import SeriesNamesBadgeList from '$lib/editor/SeriesNamesBadgeList.svelte';
-  import SourceEditor from '$lib/template-builder/SourceEditor.svelte';
+  } from '#lib/api.js';
+  import SeriesNamesBadgeList from '#lib/editor/SeriesNamesBadgeList.svelte';
+  import SourceEditor from '#lib/template-builder/SourceEditor.svelte';
   import {
     formatCssSource,
     formatHtmlSource,
@@ -21,7 +21,7 @@
     safeJoinText,
     stripTemplateStylesheetLinks,
     splitTemplateDocument
-  } from '$lib/template-builder/source.js';
+  } from '#lib/template-builder/source.js';
 
   let grapesModule = null;
   let presetWebpageModule = null;
@@ -699,9 +699,9 @@
       if (!editorHelpersPromise) {
         editorHelpersPromise = Promise.all([
           import('grapesjs/dist/css/grapes.min.css'),
-          import('$lib/template-builder/blocks.js'),
-          import('$lib/template-builder/advancedGradient.js'),
-          import('$lib/template-builder/htmlAttributes.js')
+          import('#lib/template-builder/blocks.js'),
+          import('#lib/template-builder/advancedGradient.js'),
+          import('#lib/template-builder/htmlAttributes.js')
         ]);
       }
       [grapesModule, presetWebpageModule, blocksBasicModule, pluginExportModule] = await Promise.all([
@@ -715,9 +715,9 @@
     const [, blocksModule, advancedGradientModule, htmlAttributesModule] =
       await (editorHelpersPromise ?? Promise.all([
         import('grapesjs/dist/css/grapes.min.css'),
-        import('$lib/template-builder/blocks.js'),
-        import('$lib/template-builder/advancedGradient.js'),
-        import('$lib/template-builder/htmlAttributes.js')
+        import('#lib/template-builder/blocks.js'),
+        import('#lib/template-builder/advancedGradient.js'),
+        import('#lib/template-builder/htmlAttributes.js')
       ]));
     const { buildTemplateBlocks } = blocksModule;
     const { installAdvancedGradientControls } = advancedGradientModule;

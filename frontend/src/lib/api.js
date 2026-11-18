@@ -1,4 +1,4 @@
-import { API_BASE } from '$lib/config.js';
+import { API_BASE } from '#lib/config.js';
 
 function url(path) {
   return `${API_BASE}${path}`;

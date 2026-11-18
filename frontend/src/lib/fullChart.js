@@ -1899,7 +1899,10 @@ function buildRpmSeries(
         : rawLineData;
     rpmCurveEntries.push([rpm, displayLineData]);
 
+    const curveId = `rpm-curve-${idx}`;
     series.push({
+      id: curveId,
+      triggerEvent: 'line',
       name: formatGraphLineValue(rpm, graphConfig, rpmLine),
       type: 'line',
       smooth: false,
@@ -1937,12 +1940,13 @@ function buildRpmSeries(
         const labelText = formatGraphLineValue(rpm, graphConfig, rpmLine);
         series.push({
           name: `${labelText} label`,
+          id: `${curveId}-label`,
           type: 'custom',
           coordinateSystem: 'cartesian2d',
           silent: true,
           tooltip: { show: false },
           showInLegend: false,
-          emphasis: { disabled: true },
+          emphasis: { focus: 'none' },
           data: [{ value: [0] }],
           renderItem(params, api) {
             const linePixels = displayLineData.map(([x, y]) => api.coord([x, y]));
@@ -1997,6 +2001,7 @@ function buildRpmSeries(
 
         series.push({
           name: `${formatGraphLineValue(rpm, graphConfig, rpmLine)} label`,
+          id: `${curveId}-label`,
           type: 'custom',
           coordinateSystem: 'cartesian2d',
           silent: true,
@@ -2061,12 +2066,13 @@ function buildRpmSeries(
 
         series.push({
           name: `${formatGraphLineValue(rpm, graphConfig, rpmLine)} label`,
+          id: `${curveId}-label`,
           type: 'custom',
           coordinateSystem: 'cartesian2d',
           silent: true,
           tooltip: { show: false },
           showInLegend: false,
-          emphasis: { disabled: true },
+          emphasis: { focus: 'none' },
           data: [{ value: labelPoint }],
           renderItem(params, api) {
             const anchorX = api.value(0);

@@ -3,12 +3,14 @@
   import '../app.css';
   import { afterNavigate } from '$app/navigation';
   import { goto } from '$app/navigation';
-  import { browser } from '$app/environment';
+  import { browser } from '$app/env';
   import { onMount, tick } from 'svelte';
-  import { page } from '$app/stores';
-  import { auth } from '$lib/auth.js';
-  import { initTheme, theme, toggleTheme } from '$lib/config.js';
-  import { getPublicProducts } from '$lib/api.js';
+  import { page } from '$app/state';
+  import { toStore } from 'svelte/store';
+  const routePath = toStore(() => page.url.pathname);
+  import { auth } from '#lib/auth.js';
+  import { initTheme, theme, toggleTheme } from '#lib/config.js';
+  import { getPublicProducts } from '#lib/api.js';
 
   let username = '';
   let password = '';
@@ -33,7 +35,7 @@
   const PUBLIC_ROUTE_PREFIXES = ['/series', '/products'];
   const TELEMETRY_ENDPOINT = '/api/client-telemetry';
 
-  $: currentPath = $page.url.pathname;
+  $: currentPath = $routePath;
   $: isPublicRoute = PUBLIC_ROUTE_PREFIXES.some((prefix) => currentPath === prefix || currentPath.startsWith(`${prefix}/`));
   $: homeActive = currentPath === '/';
   $: editorActive = currentPath === '/editor' || currentPath.startsWith('/editor/');

@@ -1,15 +1,15 @@
 <script>
-  import { browser } from '$app/environment';
+  import { browser } from '$app/env';
   import { goto } from '$app/navigation';
   import { onDestroy, onMount } from 'svelte';
   import { get } from 'svelte/store';
-  import { auth } from '$lib/auth.js';
-  import { GLOBAL_UNIT_OPTIONS } from '$lib/config.js';
-  import FileManager from '$lib/FileManager.svelte';
-  import JobProgressPanel from '$lib/JobProgressPanel.svelte';
-  import SetupLogConsole from '$lib/SetupLogConsole.svelte';
-  import CustomerFacingDeviceConsole from '$lib/CustomerFacingDeviceConsole.svelte';
-  import InternalFacingDeviceConsole from '$lib/InternalFacingDeviceConsole.svelte';
+  import { auth } from '#lib/auth.js';
+  import { GLOBAL_UNIT_OPTIONS } from '#lib/config.js';
+  import FileManager from '#lib/FileManager.svelte';
+  import JobProgressPanel from '#lib/JobProgressPanel.svelte';
+  import SetupLogConsole from '#lib/SetupLogConsole.svelte';
+  import CustomerFacingDeviceConsole from '#lib/CustomerFacingDeviceConsole.svelte';
+  import InternalFacingDeviceConsole from '#lib/InternalFacingDeviceConsole.svelte';
   import {
     changePassword,
     createUser,
@@ -44,7 +44,7 @@
     updateUser,
     updateUserPassword,
     updateProductTypePresets
-  } from '$lib/api.js';
+  } from '#lib/api.js';
 
   let users = [];
   let usersLoaded = false;
@@ -160,7 +160,7 @@
     if (selected?.adminOnly && !$auth.is_admin) return;
     activeSection = nextSection;
     if (browser) {
-      goto(`/setup?section=${encodeURIComponent(nextSection)}`, { replaceState: true, keepFocus: true, noScroll: true });
+      goto(`/setup?section=${encodeURIComponent(nextSection)}`, { replace: true, reset: false });
     }
   }
 
@@ -213,7 +213,7 @@
     const session = get(auth);
     if (!session.is_admin && activeSection !== 'account') {
       activeSection = 'account';
-      goto('/setup?section=account', { replaceState: true, keepFocus: true, noScroll: true });
+      goto('/setup?section=account', { replace: true, reset: false });
     }
     if (session.authenticated) {
       loadUsers();

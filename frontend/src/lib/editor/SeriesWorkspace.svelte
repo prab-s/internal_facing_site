@@ -13,16 +13,16 @@
     reorderSeriesImages,
     updateSeries,
     uploadSeriesImages
-  } from '$lib/api.js';
+  } from '#lib/api.js';
   import {
     createDescriptionFieldPayload,
     createDescriptionSectionDrafts,
     getDescriptionFieldCount,
     renumberDescriptionSections,
     MAX_DESCRIPTION_SECTIONS
-  } from '$lib/descriptionSections.js';
-  import SeriesMediaPanel from '$lib/editor/SeriesMediaPanel.svelte';
-  import RichTextEditor from '$lib/editor/RichTextEditor.svelte';
+  } from '#lib/descriptionSections.js';
+  import SeriesMediaPanel from '#lib/editor/SeriesMediaPanel.svelte';
+  import RichTextEditor from '#lib/editor/RichTextEditor.svelte';
 
   export let initialMode = 'create';
   export let initialSeriesId = '';
@@ -120,7 +120,7 @@
     const nextSeriesId = seriesId == null || seriesId === '' ? '' : String(seriesId);
     const nextUrl = nextSeriesId ? `/editor/series/edit/${encodeURIComponent(nextSeriesId)}` : '/editor/series/edit';
     if (`${window.location.pathname}${window.location.search}${window.location.hash}` === nextUrl) return;
-    void goto(nextUrl, { replaceState: true, noScroll: true, keepFocus: true });
+    void goto(nextUrl, { replace: true, reset: false, });
   }
 
   function clearSeriesSelection() {

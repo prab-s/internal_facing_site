@@ -1,18 +1,18 @@
 # ---------- Frontend build stage ----------
-FROM mcr.microsoft.com/devcontainers/javascript-node:22-bookworm AS frontend-builder
+FROM mcr.microsoft.com/devcontainers/javascript-node:26-bookworm AS frontend-builder
 
 WORKDIR /app/frontend
 
 COPY frontend/package*.json ./
-RUN npm install --global npm@latest --no-audit --no-fund
-RUN npm ci --prefer-offline --no-audit --no-fund
+RUN npm install --global npm@12.2.2 --no-audit --no-fund
+RUN npm ci --ignore-scripts --no-audit --no-fund
 
 COPY frontend/ ./
 RUN npm run build
 
 
 # ---------- Final runtime stage ----------
-FROM mcr.microsoft.com/devcontainers/python:3.13-bookworm
+FROM mcr.microsoft.com/devcontainers/python:3.14-bookworm
 
 ENV PYTHONDONTWRITEBYTECODE=1
 ENV PYTHONUNBUFFERED=1
@@ -22,6 +22,7 @@ ENV TZ=Pacific/Auckland
 WORKDIR /app
 
 RUN apt-get update \
+    && apt-get upgrade -y \
     && apt-get install -y --no-install-recommends \
         chromium \
         chromium-common \
@@ -32,9 +33,9 @@ RUN apt-get update \
         tzdata \
     && rm -rf /var/lib/apt/lists/*
 
-COPY backend/requirements.txt /app/backend/requirements.txt
-RUN python -m pip install --upgrade pip
-RUN pip install --no-cache-dir -r /app/backend/requirements.txt
+COPY backend/requirements.lock /app/backend/requirements.lock
+RUN python -m pip install --no-cache-dir pip==26.3
+RUN python -m pip install --no-cache-dir --require-hashes -r /app/backend/requirements.lock
 
 COPY backend/ /app/backend/
 COPY alembic.ini /app/alembic.ini

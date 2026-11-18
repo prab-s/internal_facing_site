@@ -1,5 +1,5 @@
 import { writable } from 'svelte/store';
-import { getAuthSession, login as loginRequest, logout as logoutRequest } from '$lib/api.js';
+import { getAuthSession, login as loginRequest, logout as logoutRequest } from '#lib/api.js';
 
 const SESSION_CHECK_TIMEOUT_MS = 8000;
 

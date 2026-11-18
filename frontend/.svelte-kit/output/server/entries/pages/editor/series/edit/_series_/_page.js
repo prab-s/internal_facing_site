@@ -1,9 +1,7 @@
+// src/routes/editor/series/edit/[series]/+page.js
 async function load({ fetch, params }) {
-  const series = params.series || "";
-  return {
-    series
-  };
+	return { series: params.series || "" };
 }
-export {
-  load
-};
+export { load };
+
+//# sourceMappingURL=_page.js.map

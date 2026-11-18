@@ -1,5 +1,5 @@
-fastapi
-uvicorn
+fastapi==0.163.2
+uvicorn==0.54.0
 jinja2
 httpx
 python-dotenv

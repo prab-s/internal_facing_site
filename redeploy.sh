@@ -73,6 +73,9 @@ APP_DATA_VOLUME="${APP_DATA_VOLUME:-${COMPOSE_PROJECT_NAME}_fan_graphs_app_data}
 APP_TEMPLATES_VOLUME="${APP_TEMPLATES_VOLUME:-${COMPOSE_PROJECT_NAME}_fan_graphs_templates}"
 ALPINE_IMAGE="${ALPINE_IMAGE:-docker.io/library/alpine:3.20}"
 APP_IMAGE="${APP_IMAGE:-localhost/fan-graphs:latest}"
+PUBLIC_APP_IMAGE="${PUBLIC_APP_IMAGE:-localhost/vent-tech-catalogue:latest}"
+export APP_IMAGE PUBLIC_APP_IMAGE
+source scripts/production_images.sh
 COMPOSE_ARGS=(-f "${COMPOSE_FILE}")
 LEGACY_PUBLIC_SERVICE_NAME="${LEGACY_PUBLIC_SERVICE_NAME:-vent-tech-catalogue.service}"
 LEGACY_PUBLIC_CONTAINER_NAME="${LEGACY_PUBLIC_CONTAINER_NAME:-vent-tech-catalogue}"
@@ -421,7 +424,7 @@ compose_build_with_retry() {
   local max_attempts=2
 
   while (( attempt <= max_attempts )); do
-    if ${COMPOSE_BIN} "${COMPOSE_ARGS[@]}" "${COMPOSE_VERBOSE_ARGS[@]}" build --no-cache; then
+    if ${COMPOSE_BIN} "${COMPOSE_ARGS[@]}" "${COMPOSE_VERBOSE_ARGS[@]}" build --pull-always --no-cache; then
       return 0
     fi
 
@@ -468,8 +471,25 @@ remove_if_exists() {
 }
 
 echo "[$(timestamp)] Starting redeploy"
-log_step "Building images with compose before stopping production"
-compose_build_with_retry
+log_step "Pulling the configured PostgreSQL image"
+${COMPOSE_BIN} "${COMPOSE_ARGS[@]}" "${COMPOSE_VERBOSE_ARGS[@]}" pull postgres
+log_step_done
+
+if [[ "${DEPLOY_USE_PREBUILT_IMAGES:-0}" == "1" ]]; then
+  log_step "Checking tested prebuilt application images"
+  ${PODMAN_BIN} image exists "${APP_IMAGE}"
+  if [[ ",${COMPOSE_PROFILES:-}," == *",catalogue,"* ]]; then
+    ${PODMAN_BIN} image exists "${PUBLIC_APP_IMAGE:-localhost/vent-tech-catalogue:latest}"
+  fi
+  log_step_done
+else
+  log_step "Building images with compose before stopping production"
+  compose_build_with_retry
+  log_step_done
+fi
+
+log_step "Resolving production application image IDs"
+resolve_production_images
 log_step_done
 
 log_step "Validating templates in the built app image"
@@ -527,6 +547,10 @@ if [[ "${compose_up_exit_code:-0}" -ne 0 ]]; then
 fi
 log_step_done
 
+log_step "Verifying the internal production image"
+verify_production_image fan-graphs-app "$APP_IMAGE"
+log_step_done
+
 log_step "Waiting for the internal API to become healthy"
 wait_for_url "${HEALTH_URL}" "Internal Facing API" "${HEALTH_TIMEOUT_SECONDS}"
 log_step_done
@@ -543,6 +567,10 @@ if [[ "$catalogue_profile_enabled" == true ]]; then
     echo "[$(timestamp)] Starting the customer-facing service failed with exit code ${compose_up_exit_code}."
     exit "${compose_up_exit_code}"
   fi
+  log_step_done
+
+  log_step "Verifying the public production image"
+  verify_production_image vent-tech-catalogue "$PUBLIC_APP_IMAGE"
   log_step_done
 
   log_step "Waiting for the customer-facing site to become healthy"

@@ -1,9 +1,7 @@
+// src/routes/editor/edit/[product]/+page.js
 async function load({ fetch, params }) {
-  const product = params.product || "";
-  return {
-    product
-  };
+	return { product: params.product || "" };
 }
-export {
-  load
-};
+export { load };
+
+//# sourceMappingURL=_page.js.map

@@ -162,7 +162,6 @@ def compute_setup_frontend_bundle_fingerprint() -> str:
         _hash_text(hash_file_tree([
             "frontend/package.json",
             "frontend/package-lock.json",
-            "frontend/svelte.config.js",
             "frontend/vite.config.js",
         ], include_suffixes={".js", ".json"})),
     )

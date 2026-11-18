@@ -1,0 +1,3 @@
+-r backend/requirements.txt
+-r customer_facing/requirements.txt
+pytest

@@ -1,9 +1,9 @@
 <script>
-  import ECharts from '$lib/ECharts.svelte';
-  import { getChartTheme, theme } from '$lib/config.js';
-  import { getDescriptionSections } from '$lib/descriptionSections.js';
-  import { buildFullChartOption } from '$lib/fullChart.js';
-  import { filterSeriesGraphPayload, seriesGraphFilterRanges } from '$lib/seriesGraphFilters.js';
+  import ECharts from '#lib/ECharts.svelte';
+  import { getChartTheme, theme } from '#lib/config.js';
+  import { getDescriptionSections } from '#lib/descriptionSections.js';
+  import { buildFullChartOption } from '#lib/fullChart.js';
+  import { filterSeriesGraphPayload, seriesGraphFilterRanges } from '#lib/seriesGraphFilters.js';
 
   export let data = {};
 

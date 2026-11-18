@@ -1,6 +1,6 @@
 <script>
-  import ManagePageShell from '$lib/editor/ManagePageShell.svelte';
-  import { deleteQuoteRequest, updateQuoteRequestStatus } from '$lib/api.js';
+  import ManagePageShell from '#lib/editor/ManagePageShell.svelte';
+  import { deleteQuoteRequest, updateQuoteRequestStatus } from '#lib/api.js';
 
   export let data = {};
 

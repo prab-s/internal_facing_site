@@ -1,5 +1,5 @@
 <script>
-  import { deleteAssociatedDocument, getAssociatedDocuments, uploadAssociatedDocuments } from '$lib/api.js';
+  import { deleteAssociatedDocument, getAssociatedDocuments, uploadAssociatedDocuments } from '#lib/api.js';
 
   export let ownerType;
   export let ownerId;

@@ -26,7 +26,9 @@ Deploy from the repository root:
 ./redeploy.sh
 ```
 
-The deployment script builds both application images, prepares the database schema, refreshes the template volume, starts PostgreSQL, waits for the internal API, starts the public catalogue, and checks both health endpoints.
+The deployment script pulls the configured PostgreSQL minor release and refreshes base images when building. It prepares the database schema, refreshes the template volume, starts PostgreSQL, waits for the internal API, starts the public catalogue, and checks both health endpoints. Python packages install from hash-verified `requirements.lock` files; frontend packages install from `frontend/package-lock.json`.
+
+To promote local images that have already been built and tested in SIT, tag them as `localhost/fan-graphs:latest` and `localhost/vent-tech-catalogue:latest`, then run `DEPLOY_USE_PREBUILT_IMAGES=1 ./redeploy.sh`. This skips application rebuilding so production receives the exact tested images. A normal deployment still rebuilds with refreshed base images.
 
 The persistent user systemd unit is:
 
@@ -34,7 +36,7 @@ The persistent user systemd unit is:
 /home/user1/.config/systemd/user/fan-graphs-deploy.service
 ```
 
-It must start and stop the `catalogue` profile. Check it with:
+Its `ExecStart` must run `/bin/bash /home/user1/Documents/fan_graphs_website/scripts/start_production.sh`; `ExecStop` must stop the `catalogue` profile. The startup script resolves the latest locally built production tags to immutable image IDs, recreates the application containers, and verifies the loaded IDs. Missing images or mismatched containers fail startup. Restarting the service uses the latest built images; deploy source changes with `./redeploy.sh`, which rebuilds before stopping production and verifies the same immutable IDs after startup. It does not pull application images from a registry because these images are built locally. Check it with:
 
 ```bash
 systemctl --user status fan-graphs-deploy.service
@@ -51,7 +53,23 @@ Use `.env.sit` and `run_sit.sh` for the local/sit environment:
 ./run_sit.sh
 ```
 
-The SIT stack uses the local application configuration and should not be used as the production deployment mechanism.
+The default SIT launcher builds current local source with the production Containerfiles, using cached layers for unchanged inputs. Both builds must succeed before SIT services are replaced. It resolves the resulting tags to immutable image IDs and verifies that both SIT containers use those IDs after startup. It never changes production images or containers. It uses `.env.sit`, its separate PostgreSQL database, local media under `data/`, and local templates. The internal UI is on port 8001, API on 8002, and public site on 8005. It refuses a SIT database name matching the production database name.
+
+Foreground launches start services idempotently in detached mode and then follow logs, avoiding `podman-compose`'s attached-start failure on already-running containers. Ctrl+C stops only SIT services. `./run_sit.sh -d` leaves SIT running in the background.
+
+Saved `SIT_APP_IMAGE` and `SIT_PUBLIC_IMAGE` entries in `.env.sit` are ignored so they cannot silently pin future launches to stale candidates. To test an existing pair of candidate images before promotion, pass both explicitly:
+
+```bash
+SIT_APP_IMAGE=localhost/fan-graphs:upgrade-candidate \
+SIT_PUBLIC_IMAGE=localhost/vent-tech-catalogue:upgrade-candidate \
+./run_sit.sh
+```
+
+`SIT_IMAGE_MODE=production ./run_sit.sh` explicitly tests the currently deployed production image IDs; it fails if either production image cannot be resolved. Production images are built locally, so pulling a registry `latest` tag is not a source update. Use the default source mode to test local changes. Startup logs state the mode and selected image IDs.
+
+`SIT_RUNTIME=host ./run_sit.sh` retains the original live-source development mode. It uses local runtimes and therefore does not guarantee container parity. The prepared `.venv` uses Python 3.14.10; the container toolchain uses Node 26.13.1 and npm 12.2.2.
+
+Dependency upgrades are resolved and tested before deployment; containers do not self-upgrade on startup. Re-resolve Python locks with `uv pip compile --python-version 3.14 --upgrade --generate-hashes`, and update the frontend manifest and lockfile together. Test the resulting images in SIT and promote those same images.
 
 ## Data and backups
 
@@ -113,3 +131,5 @@ podman logs --tail 200 vent-tech-catalogue
 ```
 
 If the public site is missing entirely, check that the systemd unit uses `--profile catalogue` and that port `8004` is not already occupied.
+
+Production catalogue cache refreshes and log requests use `http://customer_facing:8004` on the private compose network. The public browser URL remains `PUBLIC_SITE_URL`; routing management requests through the public proxy can cause HTTP 403 / error 1010.

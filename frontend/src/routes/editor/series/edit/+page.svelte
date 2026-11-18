@@ -1,6 +1,6 @@
 <script>
-  import ManagePageShell from '$lib/editor/ManagePageShell.svelte';
-  import SeriesWorkspace from '$lib/editor/SeriesWorkspace.svelte';
+  import ManagePageShell from '#lib/editor/ManagePageShell.svelte';
+  import SeriesWorkspace from '#lib/editor/SeriesWorkspace.svelte';
 
   export let data = {};
 </script>

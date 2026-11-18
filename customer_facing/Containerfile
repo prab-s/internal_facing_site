@@ -1,17 +1,23 @@
-FROM mcr.microsoft.com/devcontainers/python:3.13-bookworm
+FROM mcr.microsoft.com/devcontainers/javascript-node:26-bookworm AS graph-builder
+WORKDIR /app/frontend
+COPY frontend/package*.json ./
+RUN npm install --global npm@12.2.2 --no-audit --no-fund
+RUN npm ci --ignore-scripts --no-audit --no-fund
+COPY frontend/src/lib ./src/lib
+COPY frontend/scripts/build_public_product_graph_renderer.mjs ./scripts/
+RUN node scripts/build_public_product_graph_renderer.mjs
 
+FROM mcr.microsoft.com/devcontainers/python:3.14-bookworm
 WORKDIR /app
-
 ENV PYTHONDONTWRITEBYTECODE=1
 ENV PYTHONUNBUFFERED=1
-
-COPY requirements.txt .
-RUN python -m pip install --upgrade pip
-RUN pip install --no-cache-dir -r requirements.txt
-
-COPY app ./app
-COPY vent-tech-catalogue.env.example ./.env.example
-
+RUN apt-get update && apt-get upgrade -y && rm -rf /var/lib/apt/lists/*
+COPY customer_facing/requirements.lock ./requirements.lock
+RUN python -m pip install --no-cache-dir pip==26.3
+RUN python -m pip install --no-cache-dir --require-hashes -r requirements.lock
+COPY customer_facing/app ./app
+COPY customer_facing/vent-tech-catalogue.env.example ./.env.example
+COPY --from=graph-builder /app/customer_facing/app/static/js/product-graph.js ./app/static/js/product-graph.js
+COPY --from=graph-builder /app/customer_facing/app/static/js/echarts.min.js ./app/static/js/echarts.min.js
 EXPOSE 8004
-
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8004", "--proxy-headers", "--forwarded-allow-ips=*"]

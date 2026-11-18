@@ -1,6 +1,6 @@
 <script>
-  import ManagePageShell from '$lib/editor/ManagePageShell.svelte';
-  import ProductTypeWorkspace from '$lib/editor/ProductTypeWorkspace.svelte';
+  import ManagePageShell from '#lib/editor/ManagePageShell.svelte';
+  import ProductTypeWorkspace from '#lib/editor/ProductTypeWorkspace.svelte';
 </script>
 
 <svelte:head>

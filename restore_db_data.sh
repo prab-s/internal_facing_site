@@ -55,7 +55,7 @@ shift
 ENV_FILE="${ENV_FILE:-.env.deploy}"
 COMPOSE_FILE="${COMPOSE_FILE:-deploy-compose.yml}"
 COMPOSE_BIN="${COMPOSE_BIN:-podman compose}"
-PG_CLIENT_IMAGE="${PG_CLIENT_IMAGE:-docker.io/library/postgres:16}"
+PG_CLIENT_IMAGE="${PG_CLIENT_IMAGE:-docker.io/library/postgres:16.16}"
 COMPOSE_ARGS=(-f "${COMPOSE_FILE}")
 MIGRATE_DB_SCRIPT="${MIGRATE_DB_SCRIPT:-./migrate_db.sh}"
 PG_TOOL_DATABASE_URL=""

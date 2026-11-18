@@ -10,7 +10,7 @@ import json
 import html
 
 from sqlalchemy import Boolean, Column, DateTime, Float, ForeignKey, Integer, JSON, String, Text, func
-from sqlalchemy.orm import relationship
+from sqlalchemy.orm import relationship, object_session
 
 from backend.image_processing import preview_name
 from backend.database import Base
@@ -663,40 +663,47 @@ class Product(Base):
     def product_pdf_url(self):
         return self.product_printed_pdf_url or self.legacy_product_pdf_url
 
-    @property
-    def legacy_product_pdf_url(self):
-        safe_model = re.sub(r"[^a-z0-9]+", "_", (self.model or "").strip().lower()).strip("_")
+    def resolve_product_pdf_file(self, prefix="product_printed", directory=None):
+        directory = directory or os.path.join(os.path.dirname(os.path.dirname(__file__)), "data", "product_pdfs")
+        if self.id is not None:
+            # The hyphen keeps this namespace distinct from sanitized model names.
+            file_path = _latest_generated_media_file(directory, f"{prefix}_record-{self.id}", ".pdf")
+            if file_path:
+                return file_path
         if self.model is None:
             return None
-        directory = os.path.join(os.path.dirname(os.path.dirname(__file__)), "data", "product_pdfs")
-        file_path = _latest_generated_media_file(directory, f"product_{safe_model or 'unknown'}", ".pdf")
+        safe_model = re.sub(r"[^a-z0-9]+", "_", self.model.strip().lower()).strip("_") or "unknown"
+        legacy = _latest_generated_media_file(directory, f"{prefix}_{safe_model}", ".pdf")
+        if not legacy:
+            return None
+        # Old model-only files have no ownership metadata. Only use one when
+        # its normalized model identifies exactly one persisted product.
+        session = object_session(self)
+        if session is None:
+            return None
+        matches = [identity for identity, model in session.query(Product.id, Product.model).all()
+                   if (re.sub(r"[^a-z0-9]+", "_", (model or "").strip().lower()).strip("_") or "unknown") == safe_model]
+        return legacy if matches == [self.id] else None
+
+    def _product_pdf_media_url(self, prefix):
+        file_path = self.resolve_product_pdf_file(prefix)
         return _versioned_media_url(str(file_path), "/api/public/media/product_pdfs", file_path.name) if file_path else None
+
+    @property
+    def legacy_product_pdf_url(self):
+        return self._product_pdf_media_url("product")
 
     @property
     def product_printed_pdf_url(self):
-        safe_model = re.sub(r"[^a-z0-9]+", "_", (self.model or "").strip().lower()).strip("_")
-        if self.model is None:
-            return None
-        directory = os.path.join(os.path.dirname(os.path.dirname(__file__)), "data", "product_pdfs")
-        file_path = _latest_generated_media_file(directory, f"product_printed_{safe_model or 'unknown'}", ".pdf")
-        return _versioned_media_url(str(file_path), "/api/public/media/product_pdfs", file_path.name) if file_path else None
+        return self._product_pdf_media_url("product_printed")
 
     @property
     def product_online_pdf_url(self):
-        safe_model = re.sub(r"[^a-z0-9]+", "_", (self.model or "").strip().lower()).strip("_")
-        if self.model is None:
-            return None
-        directory = os.path.join(os.path.dirname(os.path.dirname(__file__)), "data", "product_pdfs")
-        file_path = _latest_generated_media_file(directory, f"product_online_{safe_model or 'unknown'}", ".pdf")
-        return _versioned_media_url(str(file_path), "/api/public/media/product_pdfs", file_path.name) if file_path else None
+        return self._product_pdf_media_url("product_online")
 
     @property
     def product_printed_pdf_size_bytes(self):
-        safe_model = re.sub(r"[^a-z0-9]+", "_", (self.model or "").strip().lower()).strip("_")
-        if self.model is None:
-            return None
-        directory = os.path.join(os.path.dirname(os.path.dirname(__file__)), "data", "product_pdfs")
-        file_path = _latest_generated_media_file(directory, f"product_printed_{safe_model or 'unknown'}", ".pdf")
+        file_path = self.resolve_product_pdf_file()
         return _media_file_size_bytes(str(file_path)) if file_path else None
 
     @property

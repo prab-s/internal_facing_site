@@ -1,5 +1,5 @@
 import { error } from '@sveltejs/kit';
-import { getPublicProducts, getPublicProductTypes } from '$lib/api.js';
+import { getPublicProducts, getPublicProductTypes } from '#lib/api.js';
 
 export async function load({ fetch, params }) {
   const productTypeKey = params.product_type;

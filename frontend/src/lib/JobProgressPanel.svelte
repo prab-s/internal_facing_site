@@ -1,6 +1,6 @@
 <script>
   import { onDestroy } from 'svelte';
-  import { formatMaintenanceDuration, maintenanceJobElapsedMs, maintenanceJobProgressPercent } from '$lib/maintenanceJobs.js';
+  import { formatMaintenanceDuration, maintenanceJobElapsedMs, maintenanceJobProgressPercent } from '#lib/maintenanceJobs.js';
 
   export let job = null;
   export let label = 'Generating PDF';

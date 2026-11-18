@@ -3100,11 +3100,11 @@ def graph_file_name(product: Product) -> str:
 
 
 def product_pdf_file_name(product: Product) -> str:
-    return _timestamped_generated_name(f"product_printed_{product_slug(product)}", ".pdf")
+    return _timestamped_generated_name(f"product_printed_record-{product.id}", ".pdf")
 
 
 def product_pdf_path(product: Product) -> Path:
-    return _latest_generated_path(PRODUCT_PDFS_DIR, f"product_printed_{product_slug(product)}", ".pdf") or PRODUCT_PDFS_DIR / f"product_printed_{product_slug(product)}.pdf"
+    return product.resolve_product_pdf_file(directory=PRODUCT_PDFS_DIR) or PRODUCT_PDFS_DIR / f"product_printed_record-{product.id}.pdf"
 
 
 def new_product_pdf_path(product: Product) -> Path:
@@ -7080,7 +7080,7 @@ def notify_public_catalogue_cache_refresh():
         global PUBLIC_CATALOGUE_REFRESH_IN_FLIGHT
         try:
             _request_public_catalogue_cache_refresh()
-        except (urllib.error.HTTPError, urllib.error.URLError, ValueError) as exc:
+        except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError, ValueError) as exc:
             logger.warning("Catalogue cache refresh notification failed: %s", exc)
         finally:
             with PUBLIC_CATALOGUE_REFRESH_LOCK:
@@ -7096,7 +7096,7 @@ def _request_public_catalogue_cache_refresh():
         method="POST",
         headers={"Authorization": f"Bearer {CMS_API_TOKEN}"},
     )
-    with urllib.request.urlopen(request, timeout=5) as response:
+    with urllib.request.urlopen(request, timeout=30) as response:
         payload = response.read().decode("utf-8").strip()
 
     if not payload:
@@ -7128,7 +7128,7 @@ def refresh_public_catalogue_cache():
             status_code=exc.code,
             detail=detail or f"Customer-facing catalogue refresh failed with status {exc.code}.",
         ) from exc
-    except (urllib.error.URLError, ValueError) as exc:
+    except (urllib.error.URLError, TimeoutError, ValueError) as exc:
         raise HTTPException(status_code=502, detail="Customer-facing catalogue refresh is unavailable right now.") from exc
 
 

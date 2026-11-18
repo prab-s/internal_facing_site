@@ -1,6 +1,6 @@
 <script>
   import { onDestroy, onMount, tick } from 'svelte';
-  import { getSetupLogsStreamUrl } from '$lib/api.js';
+  import { getSetupLogsStreamUrl } from '#lib/api.js';
 
   const MAX_LINES = 250;
 

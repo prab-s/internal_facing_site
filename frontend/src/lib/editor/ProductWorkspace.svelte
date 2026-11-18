@@ -34,16 +34,16 @@
     uploadProductImages,
     reorderProductImages,
     deleteProductImage,
-  } from "$lib/api.js";
-  import { simplifyCurve, createGraphReference, moveOverlayPoint } from "$lib/graphImport.js";
-  import ECharts from "$lib/ECharts.svelte";
-  import { buildSmoothedCurveSamples } from "$lib/fullChart.js";
-  import GraphPointPagination from "$lib/editor/GraphPointPagination.svelte";
-  import AccordionCard from "$lib/editor/AccordionCard.svelte";
-  import ProductMediaPanel from "$lib/editor/ProductMediaPanel.svelte";
-  import RichTextEditor from "$lib/editor/RichTextEditor.svelte";
-  import SeriesNamesBadgeList from "$lib/editor/SeriesNamesBadgeList.svelte";
-  import { runMaintenanceJob } from "$lib/maintenanceJobs.js";
+  } from "#lib/api.js";
+  import { simplifyCurve, createGraphReference, moveOverlayPoint } from "#lib/graphImport.js";
+  import ECharts from "#lib/ECharts.svelte";
+  import { buildSmoothedCurveSamples } from "#lib/fullChart.js";
+  import GraphPointPagination from "#lib/editor/GraphPointPagination.svelte";
+  import AccordionCard from "#lib/editor/AccordionCard.svelte";
+  import ProductMediaPanel from "#lib/editor/ProductMediaPanel.svelte";
+  import RichTextEditor from "#lib/editor/RichTextEditor.svelte";
+  import SeriesNamesBadgeList from "#lib/editor/SeriesNamesBadgeList.svelte";
+  import { runMaintenanceJob } from "#lib/maintenanceJobs.js";
   import {
     FAN_ACOUSTIC_DEFAULT_SOUND_POWER_COLUMNS,
     GLOBAL_UNIT_OPTIONS,
@@ -51,23 +51,23 @@
     emptyProductForm,
     getChartTheme,
     theme,
-  } from "$lib/config.js";
+  } from "#lib/config.js";
   import {
     createDescriptionFieldPayload,
     createDescriptionSectionDrafts,
     getDescriptionFieldCount,
     renumberDescriptionSections,
     MAX_DESCRIPTION_SECTIONS,
-  } from "$lib/descriptionSections.js";
+  } from "#lib/descriptionSections.js";
   import {
     buildFullChartOption,
     FULL_CHART_LINE_DEFINITIONS,
     RPM_BAND_FALLBACK_COLORS,
-  } from "$lib/fullChart.js";
+  } from "#lib/fullChart.js";
   import {
     FAN_ACOUSTIC_VARIANT_MODES,
     fanAcousticVariant,
-  } from "$lib/fanAcoustic.js";
+  } from "#lib/fanAcoustic.js";
 
   export let initialMode = "select";
   export let initialProductId = "";
@@ -428,12 +428,12 @@
         : "";
   }
 
-  function seriesForType(productTypeKey) {
-    return seriesRecords
+  function seriesForType(productTypeKey, records, selectedSeriesId) {
+    return records
       .filter(
         (series) =>
           series.product_type_key === productTypeKey ||
-          String(series.id) === String(editExistingSeriesId),
+          String(series.id) === String(selectedSeriesId),
       )
       .sort((a, b) => String(a.name || "").localeCompare(String(b.name || "")));
   }
@@ -449,8 +449,8 @@
       );
   }
 
-  function editableProductsForSelection(productTypeKey, seriesId) {
-    return products
+  function editableProductsForSelection(productTypeKey, seriesId, records) {
+    return records
       .filter(
         (product) =>
           !productTypeKey || product.product_type_key === productTypeKey,
@@ -811,14 +811,6 @@
           ["Airflow", point.airflow],
           ["Pressure", point.pressure],
         ]);
-        if (
-          !isValidEditorIntegerValue(point.airflow) ||
-          !isValidEditorIntegerValue(point.pressure)
-        ) {
-          errors.push(
-            `${rowLabel} airflow and pressure must be whole numbers.`,
-          );
-        }
       },
     );
 
@@ -833,15 +825,6 @@
           ["Efficiency higher end", point.efficiency_higher_end],
           ["Permissible use", point.permissible_use],
         ]);
-        if (
-          !isValidEditorIntegerValue(point.airflow) ||
-          !isValidEditorIntegerValue(point.efficiency_centre) ||
-          !isValidEditorIntegerValue(point.efficiency_lower_end) ||
-          !isValidEditorIntegerValue(point.efficiency_higher_end) ||
-          !isValidEditorIntegerValue(point.permissible_use)
-        ) {
-          errors.push(`${rowLabel} values must be whole numbers.`);
-        }
       },
     );
 
@@ -3844,7 +3827,7 @@
       nextUrl
     )
       return;
-    void goto(nextUrl, { replaceState: true, noScroll: true, keepFocus: true });
+    void goto(nextUrl, { replace: true, reset: false, });
   }
 
   function productViewerUrl(productId = selectedProductId) {
@@ -3923,62 +3906,62 @@
   } = {}) {
     error = "";
     clearSuccessToast();
-    const validationErrors = collectEditorNumericValidationErrors();
-    if (validationErrors.length > 0) {
-      error = `Please correct the numeric values before saving: ${validationErrors.slice(0, 8).join("; ")}${validationErrors.length > 8 ? "; ..." : ""}`;
-      return;
-    }
-    const body = {
-      model: productForm.model.trim(),
-      product_type_key: productForm.product_type_key || null,
-      series_id: productForm.series_id ? Number(productForm.series_id) : null,
-      printed_template_id: productForm.printed_template_id || null,
-      online_template_id: productForm.online_template_id || null,
-      description_sections: productDescriptionSections.map((section) => ({
-        key: section.key,
-        title: section.title,
-        html: section.html,
-      })),
-      description_field_count: productDescriptionSections.length,
-      ...createDescriptionFieldPayload(
-        productDescriptionSections,
-        productDescriptionFieldCount,
-      ),
-      show_rpm_band_shading: !!productForm.show_rpm_band_shading,
-      permissible_use_mode: productForm.permissible_use_mode || "both",
-      band_graph_background_color:
-        normalizeOptionalColor(graphStyleForm.band_graph_background_color) ||
-        null,
-      band_graph_label_text_color:
-        normalizeOptionalColor(graphStyleForm.band_graph_label_text_color) ||
-        null,
-      band_graph_faded_opacity:
-        graphStyleForm.band_graph_faded_opacity === "" ||
-        graphStyleForm.band_graph_faded_opacity == null
-          ? null
-          : Number(graphStyleForm.band_graph_faded_opacity),
-      band_graph_permissible_label_color:
-        normalizeOptionalColor(
-          graphStyleForm.band_graph_permissible_label_color,
-        ) || null,
-      parameter_groups: serializeParameterGroups(),
-      fan_acoustic_table: serializeFanAcousticTable(),
-    };
-    if (mode === "create") {
-      body.rpm_lines = serializeCreateRpmLines();
-      body.efficiency_points = serializeCreateEfficiencyPoints();
-    }
-    if (!body.model) {
-      error = "Model is required.";
-      return;
-    }
-    if (!body.product_type_key) {
-      error = "Choose a product type.";
-      return;
-    }
-    loading = true;
-    savingProductDetails = true;
     try {
+      const validationErrors = collectEditorNumericValidationErrors();
+      if (validationErrors.length > 0) {
+        error = `Please correct the numeric values before saving: ${validationErrors.slice(0, 8).join("; ")}${validationErrors.length > 8 ? "; ..." : ""}`;
+        return;
+      }
+      const body = {
+        model: productForm.model.trim(),
+        product_type_key: productForm.product_type_key || null,
+        series_id: productForm.series_id ? Number(productForm.series_id) : null,
+        printed_template_id: productForm.printed_template_id || null,
+        online_template_id: productForm.online_template_id || null,
+        description_sections: productDescriptionSections.map((section) => ({
+          key: section.key,
+          title: section.title,
+          html: section.html,
+        })),
+        description_field_count: productDescriptionSections.length,
+        ...createDescriptionFieldPayload(
+          productDescriptionSections,
+          productDescriptionFieldCount,
+        ),
+        show_rpm_band_shading: !!productForm.show_rpm_band_shading,
+        permissible_use_mode: productForm.permissible_use_mode || "both",
+        band_graph_background_color:
+          normalizeOptionalColor(graphStyleForm.band_graph_background_color) ||
+          null,
+        band_graph_label_text_color:
+          normalizeOptionalColor(graphStyleForm.band_graph_label_text_color) ||
+          null,
+        band_graph_faded_opacity:
+          graphStyleForm.band_graph_faded_opacity === "" ||
+          graphStyleForm.band_graph_faded_opacity == null
+            ? null
+            : Number(graphStyleForm.band_graph_faded_opacity),
+        band_graph_permissible_label_color:
+          normalizeOptionalColor(
+            graphStyleForm.band_graph_permissible_label_color,
+          ) || null,
+        parameter_groups: serializeParameterGroups(),
+        fan_acoustic_table: serializeFanAcousticTable(),
+      };
+      if (mode === "create") {
+        body.rpm_lines = serializeCreateRpmLines();
+        body.efficiency_points = serializeCreateEfficiencyPoints();
+      }
+      if (!body.model) {
+        error = "Model is required.";
+        return;
+      }
+      if (!body.product_type_key) {
+        error = "Choose a product type.";
+        return;
+      }
+      loading = true;
+      savingProductDetails = true;
       if (editingProductId) {
         // Save graph changes before the product details. Replacing graph data
         // recreates RPM lines, so saving the acoustic table first can leave it
@@ -3988,6 +3971,7 @@
             showSuccess: false,
             clearMessages: false,
             reloadAfterSave: false,
+            throwOnError: true,
           });
         }
         currentProduct = await updateProduct(editingProductId, body);
@@ -4813,6 +4797,7 @@
     showSuccess = true,
     clearMessages = true,
     reloadAfterSave = true,
+    throwOnError = false,
   } = {}) {
     error = "";
     if (clearMessages) {
@@ -4853,6 +4838,7 @@
       }
     } catch (e) {
       error = e.message;
+      if (throwOnError) throw e;
     } finally {
       finishMapPointSave();
     }
@@ -4870,6 +4856,12 @@
     );
   }
 </script>
+
+{#if error}
+  <div class="alert alert-danger editor-error" role="alert" aria-live="assertive">
+    {error}
+  </div>
+{/if}
 
 {#if successMessages.length}
   <div
@@ -4934,7 +4926,7 @@
         <button
           class="btn btn-outline-secondary"
           on:click={toggleAllAccordions}
-          disabled={loading || savingProductDetails || savingMapPoints}
+          disabled={loading || loadingExistingProduct || savingProductDetails || savingMapPoints}
         >
           {allAccordionsOpen ? "Collapse All" : "Expand All"}
         </button>
@@ -4965,7 +4957,7 @@
           <button
             class="btn btn-primary"
             on:click={saveProduct}
-            disabled={loading || savingProductDetails || savingMapPoints}
+            disabled={loading || loadingExistingProduct || savingProductDetails || savingMapPoints}
           >
             {savingProductDetails
               ? "Saving Product Details..."
@@ -5073,7 +5065,7 @@
                   disabled={!productForm.product_type_key}
                 >
                   <option value={null}>No series</option>
-                  {#each seriesForType(productForm.product_type_key) as series}
+                  {#each seriesForType(productForm.product_type_key, seriesRecords, productForm.series_id) as series}
                     <option value={series.id}>{series.name}</option>
                   {/each}
                 </select>
@@ -5881,7 +5873,7 @@
             }}
           >
             <option value="">All series</option>
-            {#each seriesForType(editExistingProductTypeKey) as series}
+            {#each seriesForType(editExistingProductTypeKey, seriesRecords, editExistingSeriesId) as series}
               <option value={series.id}>{series.name}</option>
             {/each}
           </select>
@@ -5899,7 +5891,7 @@
               openSelectedExistingProduct(event.currentTarget.value)}
           >
             <option value={null}>— Select product —</option>
-            {#each editableProductsForSelection(editExistingProductTypeKey, editExistingSeriesId) as product}
+            {#each editableProductsForSelection(editExistingProductTypeKey, editExistingSeriesId, products) as product}
               <option value={product.id}>{product.model}</option>
             {/each}
           </select>
@@ -5986,7 +5978,7 @@
                     disabled={!productForm.product_type_key}
                   >
                     <option value={null}>No series</option>
-                    {#each seriesForType(productForm.product_type_key) as series}
+                    {#each seriesForType(productForm.product_type_key, seriesRecords, productForm.series_id) as series}
                       <option value={series.id}>{series.name}</option>
                     {/each}
                   </select>

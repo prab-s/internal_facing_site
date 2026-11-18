@@ -1,0 +1,1 @@
+{"version":3,"file":"_page.js","names":[],"sources":["../../../../../../../src/routes/editor/series/+page.js"],"sourcesContent":["import { redirect } from '@sveltejs/kit';\n\nexport function load() {\n  throw redirect(307, '/editor/series/create');\n}\n"],"mappings":";;AAEA,SAAgB,OAAO;CACrB,MAAM,SAAS,KAAK,uBAAuB;AAC7C"}

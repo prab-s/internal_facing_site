@@ -1,5 +1,5 @@
 import { error } from '@sveltejs/kit';
-import { getPublicSeries } from '$lib/api.js';
+import { getPublicSeries } from '#lib/api.js';
 
 export async function load({ fetch, params }) {
   const seriesIdentifier = params.series;

@@ -6,7 +6,7 @@
 #
 services:
   postgres:
-    image: docker.io/library/postgres:16
+    image: docker.io/library/postgres:16.16
     container_name: fan-graphs-postgres
     restart: unless-stopped
     environment:
@@ -26,7 +26,8 @@ services:
   app:
     build:
       context: .
-    image: fan-graphs
+    image: ${APP_IMAGE:-localhost/fan-graphs:latest}
+    pull_policy: never
     container_name: fan-graphs-app
     restart: unless-stopped
     depends_on:
@@ -61,7 +62,8 @@ services:
       SECURITY_CONFIGURATION_STRICT: ${SECURITY_CONFIGURATION_STRICT:-true}
       FINDER_DEBUG: "false"
       LOG_LEVEL: INFO
-      PUBLIC_CATALOGUE_SITE_URL: ${PUBLIC_CATALOGUE_SITE_URL:-https://p1.bitrep.nz}
+      # Service-to-service management traffic stays on the compose network.
+      PUBLIC_CATALOGUE_SITE_URL: http://customer_facing:8004
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_DB: ${POSTGRES_DB}
     volumes:
@@ -71,9 +73,10 @@ services:
   customer_facing:
     profiles: ["catalogue"]
     build:
-      context: ./customer_facing
-      dockerfile: Containerfile
-    image: vent-tech-catalogue
+      context: .
+      dockerfile: customer_facing/Containerfile
+    image: ${PUBLIC_APP_IMAGE:-localhost/vent-tech-catalogue:latest}
+    pull_policy: never
     container_name: vent-tech-catalogue
     restart: unless-stopped
     depends_on:

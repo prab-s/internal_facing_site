@@ -21,7 +21,7 @@ class DeploymentTests(unittest.TestCase):
             self.assertNotEqual(result.returncode, 0)
             self.assertIn('product/final-1/template.css', result.stderr)
 
-    def run_deploy(self, failure):
+    def run_deploy(self, failure, prebuilt=False):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             shutil.copy(ROOT / 'redeploy.sh', root)
@@ -48,7 +48,17 @@ if [[ "$1" == rm && "$FAILURE" == removal* ]]; then
   echo "rootless netns: kill network process: permission denied" >&2
   exit 125
 fi
-if [[ "$1" == inspect ]]; then echo healthy; fi
+if [[ "$1 $2" == 'image inspect' ]]; then
+  [[ "$FAILURE" != missing_image ]] || exit 44
+  echo "sha256:$3"
+fi
+if [[ "$1" == inspect ]]; then
+  if [[ "$*" == *"{{.Image}}"* ]]; then
+    if [[ "$FAILURE" == wrong_image ]]; then echo sha256:stale
+    elif [[ "$2" == fan-graphs-app ]]; then echo "$APP_IMAGE"
+    else echo "$PUBLIC_APP_IMAGE"; fi
+  else echo healthy; fi
+fi
 if [[ "$*" == *"up -d postgres"* && "$FAILURE" == database ]]; then exit 24; fi
 if [[ "$*" == *"tar -xf"* ]]; then cat >/dev/null; fi
 exit 0
@@ -65,7 +75,8 @@ exit 0
                        COMPOSE_BIN=str(runtime), PODMAN_BIN=str(runtime), PYTHON_BIN='/bin/echo',
                        POSTGRES_PASSWORD='test', SESSION_SECRET='test', CMS_API_TOKEN='test',
                        BOOTSTRAP_ADMIN_USERNAME='test', BOOTSTRAP_ADMIN_PASSWORD='test',
-                       COMPOSE_PROFILES='catalogue', FAILURE=failure, CALLS=str(root / 'calls'))
+                       COMPOSE_PROFILES='catalogue', FAILURE=failure, CALLS=str(root / 'calls'),
+                       DEPLOY_USE_PREBUILT_IMAGES='1' if prebuilt else '0')
             result = subprocess.run(['bash', str(root / 'redeploy.sh')], env=env,
                                     capture_output=True, text=True, timeout=15)
             return result, (root / 'calls').read_text()
@@ -100,11 +111,30 @@ exit 0
         self.assertIn('Could not confirm safe removal', result.stderr)
         self.assertNotIn('up -d postgres', calls)
 
+    def test_prebuilt_deploy_preserves_tested_images(self):
+        result, calls = self.run_deploy('none', prebuilt=True)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertNotIn('build --', calls)
+        self.assertIn('image exists localhost/fan-graphs:latest', calls)
+        self.assertIn('image exists localhost/vent-tech-catalogue:latest', calls)
+        self.assertLess(calls.index('image exists'), calls.index('down --remove-orphans'))
+
+    def test_missing_image_preserves_running_production(self):
+        result, calls = self.run_deploy('missing_image')
+        self.assertEqual(result.returncode, 44)
+        self.assertNotIn('down --remove-orphans', calls)
+
+    def test_wrong_loaded_image_fails_deployment(self):
+        result, _ = self.run_deploy('wrong_image')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('image verification failed', result.stderr)
+
     def test_success_and_order(self):
         result, calls = self.run_deploy('none')
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn('REDEPLOYMENT SUCCEEDED', result.stdout)
-        self.assertLess(calls.index('build --no-cache'), calls.index('down --remove-orphans'))
+        self.assertLess(calls.index('pull postgres'), calls.index('build --pull-always --no-cache'))
+        self.assertLess(calls.index('build --pull-always --no-cache'), calls.index('down --remove-orphans'))
         self.assertLess(calls.index('python - /app/templates'), calls.index('down --remove-orphans'))
         self.assertLess(calls.index('down --remove-orphans'), calls.index('tar -C /app/templates'))
 

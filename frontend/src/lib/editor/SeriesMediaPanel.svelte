@@ -1,5 +1,5 @@
 <script>
-  import AssociatedDocumentsPanel from '$lib/editor/AssociatedDocumentsPanel.svelte';
+  import AssociatedDocumentsPanel from '#lib/editor/AssociatedDocumentsPanel.svelte';
   export let seriesForm;
   export let seriesImages = [];
   export let pendingImageFiles = [];

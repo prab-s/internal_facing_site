@@ -1,0 +1,1 @@
+{"version":3,"file":"_page.js","names":[],"sources":["../../../../../../src/routes/bulk-import/+page.js"],"sourcesContent":["import { redirect } from '@sveltejs/kit';\n\nexport function load() {\n  throw redirect(307, '/bulk-actions');\n}\n"],"mappings":";;AAEA,SAAgB,OAAO;CACrB,MAAM,SAAS,KAAK,eAAe;AACrC"}
