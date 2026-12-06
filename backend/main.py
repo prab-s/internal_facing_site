@@ -13921,12 +13921,13 @@ def serve_public_associated_document(owner_type: str, owner_id: int, file_name: 
 def _preview_source(document: str):
     if document == "catalogue":
         path = all_product_types_pdf_path()
-    elif document.startswith("series:"):
-        name = document.removeprefix("series:")
+    elif document.startswith(("series:", "product-type:")):
+        kind, name = document.split(":", 1)
+        directory = SERIES_PDFS_DIR if kind == "series" else PRODUCT_TYPE_PDFS_DIR
         if not name or Path(name).name != name or "\\" in name or not name.lower().endswith(".pdf"):
             raise HTTPException(404, "PDF not found")
-        path = SERIES_PDFS_DIR / name
-        if path.resolve().parent != SERIES_PDFS_DIR.resolve():
+        path = directory / name
+        if path.resolve().parent != directory.resolve():
             raise HTTPException(404, "PDF not found")
     else:
         raise HTTPException(404, "PDF not found")

@@ -554,8 +554,8 @@ body.printed-type-2-template {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 22mm;
-  flex: 0 0 22mm;
+  min-width: 27mm;
+  flex: 0 0 auto;
   padding: 1.1mm 2mm;
   border: 0.35mm solid var(--line);
   border-radius: 999px;

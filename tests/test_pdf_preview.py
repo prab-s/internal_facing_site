@@ -63,12 +63,15 @@ def test_public_preview_routes_and_source_restrictions(tmp_path):
     series = tmp_path / 'series'
     series.mkdir()
     make_pdf(series / 'sheet.pdf')
+    product_types = tmp_path / 'product_types'
+    product_types.mkdir()
+    make_pdf(product_types / 'fans.pdf')
     tree = ast.parse(Path('backend/main.py').read_text())
     names = {'_preview_source', 'public_pdf_preview_metadata', 'public_pdf_preview_page'}
     nodes = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name in names]
     app = FastAPI()
     namespace = dict(app=app, Path=Path, HTTPException=HTTPException, FileResponse=FileResponse,
-                     JSONResponse=JSONResponse, SERIES_PDFS_DIR=series, all_product_types_pdf_path=lambda: source)
+                     JSONResponse=JSONResponse, SERIES_PDFS_DIR=series, PRODUCT_TYPE_PDFS_DIR=product_types, all_product_types_pdf_path=lambda: source)
     exec(compile(ast.Module(body=nodes, type_ignores=[]), 'preview_routes', 'exec'), namespace)
     client = TestClient(app)
     response = client.get('/api/public/media/pdf-preview/metadata', params={'document': 'catalogue'})
@@ -79,9 +82,17 @@ def test_public_preview_routes_and_source_restrictions(tmp_path):
         'document': 'catalogue', 'page': 1, 'width': 240, 'version': revision})
     assert response.status_code == 200
     assert response.headers['content-type'] == 'image/jpeg'
-    for document in ['series:../catalogue.pdf', 'series:..\\catalogue.pdf', 'series:missing.pdf', 'https://example.com/file.pdf']:
+    for document in ['series:../catalogue.pdf', 'series:..\\catalogue.pdf', 'series:missing.pdf', 'https://example.com/file.pdf', 'product-type:../catalogue.pdf', 'product-type:..\\catalogue.pdf', 'product-type:missing.pdf']:
         assert client.get('/api/public/media/pdf-preview/metadata', params={'document': document}).status_code == 404
     assert client.get('/api/public/media/pdf-preview/metadata', params={'document': 'series:sheet.pdf'}).status_code == 200
+    response = client.get('/api/public/media/pdf-preview/metadata', params={'document': 'product-type:fans.pdf'})
+    assert response.status_code == 200
+    assert response.json()['pages'] == 3
+    response = client.get('/api/public/media/pdf-preview/page', params={
+        'document': 'product-type:fans.pdf', 'page': 2, 'width': 240, 'version': response.json()['version']})
+    assert response.status_code == 200
+    assert response.headers['content-type'] == 'image/jpeg'
+
     preview_index = next(i for i, node in enumerate(tree.body) if getattr(node, 'name', '') == 'public_pdf_preview_metadata')
     spa_index = next(i for i, node in enumerate(tree.body) if isinstance(node, ast.If) and any(getattr(child, 'name', '') == 'serve_spa' for child in node.body))
     assert preview_index < spa_index

@@ -34,12 +34,19 @@
           <div class="stat-value mb-2">{{ series|length }}</div>
           <div class="small text-muted">Products listed in this type: {{ products|length }}</div>
           <hr>
+          <div class="d-flex flex-wrap align-items-center gap-2">
           {% for item in product_type_downloads %}
+            {% if '/product_type_pdfs/' in item.url %}
+            <button type="button" class="btn btn-primary btn-sm align-self-center" data-pdf-preview="product-type:{{ item.url.split('?')[0].split('/')[-1] }}"
+              data-pdf-url="{{ media_url(item.url) }}" data-pdf-title="{{ selected_type.label }} — Catalogue"
+              data-pdf-size="{{ item.size or '' }}">Preview Catalogue</button>
+            {% endif %}
             <a class="btn btn-outline-secondary btn-sm text-start" href="{{ media_url(item.url) }}" target="_blank" rel="noopener">
               <span class="d-block">{{ item.label }}</span>
               {% if item.size %}<span class="d-block small text-muted">{{ item.size }}</span>{% endif %}
             </a>
           {% endfor %}
+          </div>
         </div>
       </div>
     </div>
@@ -84,3 +91,5 @@
 </div>
 
 {% endblock %}
+
+{% block pdf_preview %}{% include "partials/pdf_viewer.html" %}{% endblock %}
