@@ -9,7 +9,7 @@ import colorsys
 import json
 import html
 
-from sqlalchemy import Boolean, Column, DateTime, Float, ForeignKey, Integer, JSON, String, Text, func
+from sqlalchemy import Boolean, Column, DateTime, Float, ForeignKey, Integer, JSON, String, Text, UniqueConstraint, func
 from sqlalchemy.orm import relationship, object_session
 
 from backend.image_processing import preview_name
@@ -456,6 +456,16 @@ class Series(Base):
     online_template_id = Column(String(128), nullable=True)
     series_tab_color = Column(String(32), nullable=True)
 
+    share_primary_image = Column(Boolean, nullable=False, default=False)
+    primary_product_image_id = Column(Integer, ForeignKey("product_images.id", ondelete="SET NULL"), nullable=True)
+    primary_product_image = relationship("ProductImage", foreign_keys=[primary_product_image_id])
+
+    @property
+    def effective_primary_image(self):
+        if self.primary_product_image is not None:
+            return self.primary_product_image
+        return next(iter(sorted(self.series_images or [], key=lambda image: (image.sort_order, image.id))), None)
+
     product_type = relationship("ProductType", back_populates="series")
     products = relationship("Product", back_populates="series")
     series_images = relationship(
@@ -486,17 +496,13 @@ class Series(Base):
 
     @property
     def primary_series_image_url(self):
-        if not self.series_images:
-            return None
-        first_image = sorted(self.series_images, key=lambda img: (img.sort_order, img.id))[0]
-        return first_image.url
+        image = self.effective_primary_image
+        return image.url if image else None
 
     @property
     def public_primary_series_image_url(self):
-        if not self.series_images:
-            return None
-        first_image = sorted(self.series_images, key=lambda img: (img.sort_order, img.id))[0]
-        return first_image.public_url
+        image = self.effective_primary_image
+        return image.public_url if image else None
 
     @property
     def secondary_series_image_url(self):
@@ -553,6 +559,7 @@ class Product(Base):
     id = Column(Integer, primary_key=True, index=True)
     product_type_id = Column(Integer, ForeignKey("product_types.id"), nullable=True)
     series_id = Column(Integer, ForeignKey("series.id"), nullable=True)
+    override_series_image = Column(Boolean, nullable=False, default=False)
     series_name = Column(String(255), nullable=True)
     template_id = Column(String(128), nullable=True)
     printed_template_id = Column(String(128), nullable=True)
@@ -614,18 +621,24 @@ class Product(Base):
         )
 
     @property
+    def inherits_series_image(self):
+        return bool(self.series and self.series.share_primary_image and not self.override_series_image)
+
+    @property
+    def effective_primary_image(self):
+        if self.inherits_series_image:
+            return self.series.effective_primary_image
+        return next(iter(sorted(self.product_images or [], key=lambda image: (image.sort_order, image.id))), None)
+
+    @property
     def primary_product_image_url(self):
-        if not self.product_images:
-            return None
-        first_image = sorted(self.product_images, key=lambda img: (img.sort_order, img.id))[0]
-        return first_image.url
+        image = self.effective_primary_image
+        return image.url if image else None
 
     @property
     def public_primary_product_image_url(self):
-        if not self.product_images:
-            return None
-        first_image = sorted(self.product_images, key=lambda img: (img.sort_order, img.id))[0]
-        return first_image.public_url
+        image = self.effective_primary_image
+        return image.public_url if image else None
 
     @property
     def grouped_specs_main_table(self):
@@ -1091,3 +1104,14 @@ class SeriesImage(Base):
             if version is not None
             else f"/api/public/media/series_images/{self.series_id}/{derivative_name}"
         )
+
+
+class QuoteEmailJob(Base):
+    """Durable outbox; one independently checkpointed job per enquiry email."""
+    __tablename__ = "quote_email_jobs"
+    id = Column(Integer, primary_key=True)
+    quote_request_id = Column(Integer, ForeignKey("quote_requests.id", ondelete="CASCADE"), nullable=False, index=True)
+    operation = Column(String(32), nullable=False)
+    status = Column(String(32), nullable=False, default="pending", index=True)
+    created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    __table_args__ = (UniqueConstraint("quote_request_id", "operation"),)

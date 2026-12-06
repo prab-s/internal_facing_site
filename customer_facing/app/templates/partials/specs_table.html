@@ -1,30 +1,33 @@
-{% for group in product.parameter_groups %}
-  <div class="card mb-3">
-    <div class="card-header fw-semibold">
-      {{ group.group_name }}
-    </div>
-
-    <div class="table-responsive">
-      <table class="table table-sm mb-0 spec-group-table">
-        <tbody>
-          {% for param in group.parameters %}
-            <tr>
-              <th class="w-50">{{ param.parameter_name }}</th>
-              <td>
-                {% if param.value_string %}
-                  {{ param.value_string }}
+<div class="catalogue-specifications__grid">
+  {% for group in product.parameter_groups | sort(attribute='sort_order') %}
+    <section class="catalogue-spec-card">
+      <h3 class="catalogue-spec-card__title">
+        <svg class="catalogue-spec-card__icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"
+          fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+          <use href="/static/media/specification-icons.svg#{{ group.group_name | specification_icon_key }}"></use>
+        </svg>
+        {{ group.group_name }}
+      </h3>
+      {% if group.parameters %}
+        <dl class="catalogue-spec-list">
+          {% for param in group.parameters | sort(attribute='sort_order') %}
+            <div class="catalogue-spec-list__row">
+              <dt>{{ param.parameter_name }}</dt>
+              <dd>
+                {% if param.value_string is not none and param.value_string != '' %}
+                  {{ param.value_string }}{% if param.unit %} {{ param.unit }}{% endif %}
                 {% elif param.value_number is not none %}
-                  {{ param.value_number }}
+                  {{ param.value_number | format_numeric_value }}{% if param.unit %} {{ param.unit }}{% endif %}
+                {% else %}
+                  —
                 {% endif %}
-
-                {% if param.unit %}
-                  {{ param.unit }}
-                {% endif %}
-              </td>
-            </tr>
+              </dd>
+            </div>
           {% endfor %}
-        </tbody>
-      </table>
-    </div>
-  </div>
-{% endfor %}
+        </dl>
+      {% else %}
+        <p class="catalogue-spec-card__empty">No specifications available.</p>
+      {% endif %}
+    </section>
+  {% endfor %}
+</div>

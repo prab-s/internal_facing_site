@@ -1,0 +1,33 @@
+<dialog class="pdf-viewer" id="pdfViewer" aria-labelledby="pdfViewerTitle">
+  <header class="pdf-viewer__header">
+    <h2 id="pdfViewerTitle" class="h5 mb-0">PDF preview</h2>
+    <a data-pdf-download class="btn btn-outline-secondary btn-sm" target="_blank" rel="noopener">Download PDF</a>
+    <button type="button" data-pdf-close class="btn btn-outline-secondary btn-sm pdf-viewer__symbol pdf-viewer__close" aria-label="Close PDF preview">Close <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+  </header>
+  <nav class="pdf-viewer__toolbar" aria-label="PDF controls">
+    <div class="pdf-viewer__control-group" role="group" aria-label="Document contents">
+      <button type="button" data-pdf-contents class="btn btn-outline-secondary btn-sm" aria-expanded="false">Contents</button>
+    </div>
+    <div class="pdf-viewer__control-group" role="group" aria-label="Page navigation">
+      <button type="button" data-pdf-prev class="btn btn-outline-secondary pdf-viewer__symbol" aria-label="Previous pages"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5m6-6-6 6 6 6"/></svg></button>
+      <label>Page <input data-pdf-jump type="number" min="1" value="1" aria-label="Go to page"></label>
+      <span data-pdf-count></span>
+      <button type="button" data-pdf-next class="btn btn-outline-secondary pdf-viewer__symbol" aria-label="Next pages"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></button>
+    </div>
+    <div class="pdf-viewer__control-group" role="group" aria-label="Magnification">
+      <span class="pdf-viewer__group-label">Zoom</span>
+      <button type="button" data-pdf-out class="btn btn-outline-secondary pdf-viewer__symbol" aria-label="Zoom out"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg></button>
+      <span data-pdf-zoom>100%</span>
+      <button type="button" data-pdf-in class="btn btn-outline-secondary pdf-viewer__symbol" aria-label="Zoom in"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg></button>
+    </div>
+  </nav>
+  <p data-pdf-status role="status" class="px-3 mb-0"></p>
+  <div class="pdf-viewer__body">
+    <aside data-pdf-sidebar class="pdf-viewer__sidebar" aria-label="Document contents" hidden></aside>
+    <div class="pdf-viewer__viewport" tabindex="0" aria-label="PDF pages; scroll to pan when zoomed">
+      <div data-pdf-pages class="pdf-viewer__pages"></div>
+    </div>
+  </div>
+</dialog>
+<link rel="stylesheet" href="/static/css/pdf-viewer.css?v={{ app_build_marker }}">
+<script src="/static/js/pdf-viewer.js?v={{ app_build_marker }}" defer></script>

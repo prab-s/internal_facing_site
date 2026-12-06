@@ -82,7 +82,16 @@ test('series dropdown expressions explicitly depend on async metadata', () => {
 });
 
 test('editor renders error feedback and compiles', () => {
-  const errorBlock=ast.html.children.find(n=>n.type==='IfBlock' && n.expression?.name==='error');
+  function findErrorBlock(node) {
+    if (!node || typeof node !== 'object') return null;
+    if (node.type === 'IfBlock' && node.expression?.name === 'error') return node;
+    for (const value of Object.values(node)) {
+      const found = Array.isArray(value) ? value.map(findErrorBlock).find(Boolean) : findErrorBlock(value);
+      if (found) return found;
+    }
+    return null;
+  }
+  const errorBlock = findErrorBlock(ast.html);
   assert.ok(errorBlock,'Errors need a visible alert');
   assert.match(source.slice(errorBlock.start,errorBlock.end),/role="alert"/);
   assert.doesNotThrow(()=>compile(source,{filename:filename.pathname,generate:'client'}));

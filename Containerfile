@@ -8,6 +8,7 @@ RUN npm install --global npm@12.2.2 --no-audit --no-fund
 RUN npm ci --ignore-scripts --no-audit --no-fund
 
 COPY frontend/ ./
+COPY customer_facing/app/static/css/rich-text.css /app/customer_facing/app/static/css/rich-text.css
 RUN npm run build
 
 
@@ -27,6 +28,7 @@ RUN apt-get update \
         chromium \
         chromium-common \
         chromium-sandbox \
+        poppler-utils \
         fontconfig \
         fonts-dejavu-core \
         postgresql-client \
@@ -38,6 +40,12 @@ RUN python -m pip install --no-cache-dir pip==26.3
 RUN python -m pip install --no-cache-dir --require-hashes -r /app/backend/requirements.lock
 
 COPY backend/ /app/backend/
+COPY customer_facing/app/templates/partials/cms_sections.html customer_facing/app/templates/partials/cms_grid.html customer_facing/app/templates/partials/cms_action.html /app/customer_facing/app/templates/partials/
+COPY customer_facing/app/static/css/cms-modules.css /app/customer_facing/app/static/css/cms-modules.css
+COPY customer_facing/app/static/css/rich-text.css /app/customer_facing/app/static/css/rich-text.css
+COPY customer_facing/app/static/media/ /app/customer_facing/app/static/media/
+COPY customer_facing/app/cms_rendering.py /app/customer_facing/app/cms_rendering.py
+COPY customer_facing/app/enquiry_wording.json /app/customer_facing/app/enquiry_wording.json
 COPY alembic.ini /app/alembic.ini
 COPY alembic/ /app/alembic/
 COPY templates/ /app/templates/

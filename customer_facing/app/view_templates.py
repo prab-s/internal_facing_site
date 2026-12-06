@@ -2,6 +2,7 @@ from pathlib import Path
 import re
 
 from fastapi.templating import Jinja2Templates
+from app.cms_rendering import card_content_with_button, grouped_layout
 
 from app.api_client import api
 from app.config import settings
@@ -22,6 +23,14 @@ def format_numeric_value(value):
     return f"{numeric_value:g}"
 
 
+def specification_icon_key(group_name):
+    key = re.sub(r"[^a-z0-9]+", "_", (group_name or "").strip().lower()).strip("_")
+    return {
+        "main": "mounting", "impeller": "fan", "motor": "motor",
+        "fan": "model", "fan_case": "model", "case": "model",
+    }.get(key, "spec")
+
+
 def phone_href(value):
     """Convert a displayed NZ phone number into a dialling-safe href value."""
     digits = re.sub(r"\D", "", str(value or ""))
@@ -31,6 +40,8 @@ def phone_href(value):
 
 
 templates = Jinja2Templates(directory=str(TEMPLATE_DIR))
+templates.env.filters["card_content_with_button"] = card_content_with_button
+templates.env.filters["grouped_layout"] = grouped_layout
 templates.env.globals["product_url"] = product_url
 templates.env.globals["series_url"] = series_url
 templates.env.globals["product_type_url"] = product_type_url
@@ -58,3 +69,5 @@ templates.env.globals["site_contact"] = {
 }
 templates.env.filters["format_numeric_value"] = format_numeric_value
 templates.env.filters["phone_href"] = phone_href
+
+templates.env.filters["specification_icon_key"] = specification_icon_key

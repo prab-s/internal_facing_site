@@ -98,8 +98,6 @@ function ProductTypeWorkspace($$renderer, $$props) {
 		});
 		$$renderer.push(`<div class="row justify-content-center"><div class="col-12 col-xxl-12">`);
 		$$renderer.push("<!--[-1-->");
-		$$renderer.push(`<!--]--> `);
-		$$renderer.push("<!--[-1-->");
 		$$renderer.push(`<!--]--> <div class="card shadow-sm"><div class="card-body">`);
 		if (mode === "edit") {
 			$$renderer.push(`<!--[0--><div class="row g-3 mb-3"><div class="col-12 col-md-6"><label class="form-label" for="product-type-select">Select product type</label> `);
@@ -164,8 +162,8 @@ function ProductTypeWorkspace($$renderer, $$props) {
 			else $$renderer.push("<!--[-1-->");
 			$$renderer.push(`<!--]--> <a class="btn btn-outline-primary btn-sm"${attr("href", productTypeViewerUrl(selectedProductType.id))}>View in Viewer</a></div>`);
 		} else $$renderer.push("<!--[-1-->");
-		$$renderer.push(`<!--]--> <div class="d-flex flex-wrap gap-2 mt-3"><button class="btn btn-primary"${attr("disabled", saving, true)}>${escape_html("Save Product Type")}</button> `);
-		if (productTypeDraft.id) $$renderer.push(`<!--[0--><button class="btn btn-outline-primary" type="button"${attr("disabled", saving, true)}>Duplicate Product Type</button> <button class="btn btn-outline-danger" type="button"${attr("disabled", saving, true)}>Delete Product Type</button>`);
+		$$renderer.push(`<!--]--> <div class="d-flex flex-wrap gap-2" role="region" aria-label="Product type editor actions"><button class="btn btn-primary"${attr("disabled", saving, true)}>${escape_html("Save Product Type")}</button> `);
+		if (productTypeDraft.id) $$renderer.push(`<!--[0--><a class="btn btn-outline-primary"${attr("href", productTypeViewerUrl(productTypeDraft.id))}>View in Viewer</a> <button class="btn btn-outline-primary" type="button"${attr("disabled", saving, true)}>Duplicate Product Type</button> <button class="btn btn-outline-danger" type="button"${attr("disabled", saving, true)}>Delete Product Type</button>`);
 		else $$renderer.push("<!--[-1-->");
 		$$renderer.push(`<!--]--> <button class="btn btn-outline-secondary">Cancel</button></div> `);
 		if (productTypeDraft.id) {

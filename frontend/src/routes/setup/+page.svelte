@@ -1,4 +1,5 @@
 <script>
+  import ImageCleanup from '#lib/editor/ImageCleanup.svelte';
   import { browser } from '$app/env';
   import { goto } from '$app/navigation';
   import { onDestroy, onMount } from 'svelte';
@@ -63,9 +64,9 @@
   let newPassword = '';
   let newIsAdmin = false;
   let smtpTestRecipient = '';
-  let sendingSmtpTest = false;
-  let smtpTestError = '';
-  let smtpTestResult = null;
+  let smtpTestOperation = null;
+  let smtpTestResults = {};
+  $: sendingSmtpTest = smtpTestOperation !== null;
   let smtpSettings = null;
   let smtpForm = { smtp_host: '', smtp_port: 587, smtp_username: '', smtp_password: '', smtp_use_tls: true, smtp_security: 'starttls', smtp_from_address: '' };
   let loadingSmtpSettings = false;
@@ -135,6 +136,7 @@
     { id: 'users', label: 'Users', description: 'Manage internal user accounts.', adminOnly: true },
     { id: 'communications', label: 'Communications', description: 'SMTP and enquiry delivery.', adminOnly: true },
     { id: 'diagnostics', label: 'Diagnostics', description: 'Logs and device activity.', adminOnly: true },
+    { id: 'cleanup', label: 'Cleanup', description: 'Review and remove unused images.', adminOnly: true },
     { id: 'maintenance', label: 'Maintenance', description: 'Customer refresh and generation.', adminOnly: true },
     { id: 'backups', label: 'Backups', description: 'Database and media backup tools.', adminOnly: true },
     { id: 'file-managers', label: 'File Managers', description: 'Manage media and templates.', adminOnly: true },
@@ -396,20 +398,17 @@
     }
   }
 
-  async function runSmtpTest(sendEmail = false) {
-    sendingSmtpTest = true;
-    smtpTestError = '';
-    smtpTestResult = null;
-    clearSuccessToast();
+  async function runSmtpTest(operation) {
+    if (sendingSmtpTest || loadingSmtpSettings || savingSmtpSettings || clearingSmtpSettings) return;
+    smtpTestOperation = operation;
+    smtpTestResults = { ...smtpTestResults, [operation]: null };
     try {
-      const result = await testSmtpSettings(sendEmail ? { recipient_email: smtpTestRecipient } : {});
-      smtpTestResult = result;
-      if (result?.success) addSuccess(result.message);
-      else smtpTestError = result?.message || 'SMTP test failed.';
+      const result = await testSmtpSettings({ operation, ...(operation === 'delivery' ? { recipient_email: smtpTestRecipient.trim() } : {}) });
+      smtpTestResults = { ...smtpTestResults, [operation]: result };
     } catch (error) {
-      smtpTestError = error?.message || 'Unable to test SMTP settings.';
+      smtpTestResults = { ...smtpTestResults, [operation]: { success: false, message: error?.message || 'Unable to complete the SMTP test.' } };
     } finally {
-      sendingSmtpTest = false;
+      smtpTestOperation = null;
     }
   }
 
@@ -467,6 +466,7 @@
   }
 
   async function saveSmtpSettings() {
+    smtpTestResults = {};
     savingSmtpSettings = true;
     smtpSettingsError = '';
     clearSuccessToast();
@@ -485,6 +485,7 @@
 
   async function resetSmtpSettings() {
     if (!confirm('Clear the saved SMTP settings and use environment configuration instead?')) return;
+    smtpTestResults = {};
     clearingSmtpSettings = true;
     smtpSettingsError = '';
     try {
@@ -1502,10 +1503,10 @@
               <div class="col-12"><div class="alert alert-danger py-2 mb-0">{smtpSettingsError}</div></div>
             {/if}
             <div class="col-12 d-flex flex-wrap gap-2">
-              <button class="btn btn-primary" type="submit" disabled={loadingSmtpSettings || savingSmtpSettings || clearingSmtpSettings}>
+              <button class="btn btn-primary" type="submit" disabled={sendingSmtpTest || loadingSmtpSettings || savingSmtpSettings || clearingSmtpSettings}>
                 {savingSmtpSettings ? 'Saving...' : 'Save SMTP Settings'}
               </button>
-              <button class="btn btn-outline-danger" type="button" on:click={resetSmtpSettings} disabled={loadingSmtpSettings || savingSmtpSettings || clearingSmtpSettings || smtpSettings?.source !== 'saved'}>
+              <button class="btn btn-outline-danger" type="button" on:click={resetSmtpSettings} disabled={sendingSmtpTest || loadingSmtpSettings || savingSmtpSettings || clearingSmtpSettings || smtpSettings?.source !== 'saved'}>
                 {clearingSmtpSettings ? 'Clearing...' : 'Clear Saved Settings'}
               </button>
             </div>
@@ -1513,34 +1514,35 @@
 
           <div class="border-top mt-4 pt-4">
             <p class="small text-uppercase text-body-secondary fw-semibold mb-1">Diagnostics</p>
-            <h3 class="h5">Test SMTP</h3>
-            <p class="text-body-secondary mb-3">Save settings before testing. Test the connection first, then optionally send a real test email.</p>
-            <div class="row g-3 align-items-end">
-              <div class="col-12 col-lg-7">
-                <label class="form-label" for="smtp-test-recipient">Test email recipient <span class="text-body-secondary">(optional)</span></label>
-                <input id="smtp-test-recipient" class="form-control" type="email" bind:value={smtpTestRecipient} placeholder="recipient@example.com" disabled={sendingSmtpTest}>
-              </div>
-              <div class="col-12 col-lg-5 d-flex flex-wrap gap-2">
-                <button class="btn btn-outline-primary" type="button" on:click={() => runSmtpTest()} disabled={sendingSmtpTest || loadingSmtpSettings || savingSmtpSettings || smtpSettings?.status !== 'configured'}>
-                  {sendingSmtpTest ? 'Testing...' : 'Test Connection'}
-                </button>
-                <button class="btn btn-primary" type="button" on:click={() => runSmtpTest(true)} disabled={sendingSmtpTest || loadingSmtpSettings || savingSmtpSettings || smtpSettings?.status !== 'configured' || !smtpTestRecipient}>
-                  {sendingSmtpTest ? 'Sending...' : 'Send Test Email'}
-                </button>
-              </div>
+            <h3 class="h5">SMTP diagnostics</h3>
+            <p class="text-body-secondary mb-3">Tests use your saved SMTP settings. Save any changes before testing. Only one test runs at a time.</p>
+            <div class="row g-3">
+              {#each ['connection', 'delivery'] as operation}
+                <section class="col-12 col-lg-6" aria-busy={smtpTestOperation === operation}>
+                  <div class="border rounded p-3 h-100">
+                    <h4 class="h6">{operation === 'connection' ? 'Check connection and sign-in' : 'Send a test email'}</h4>
+                    <p class="small text-body-secondary">{operation === 'connection' ? 'Connects to the mail server, checks connection security, and signs in when a username is configured. No email is sent.' : 'Connects and signs in, then submits one real email to the address below. You can run this without checking the connection first.'}</p>
+                    <form on:submit|preventDefault={() => runSmtpTest(operation)}>
+                      {#if operation === 'delivery'}
+                        <label class="form-label" for="smtp-test-recipient">Recipient email <span class="text-body-secondary">(required)</span></label>
+                        <input id="smtp-test-recipient" class="form-control mb-3" type="email" required bind:value={smtpTestRecipient} placeholder="recipient@example.com" disabled={sendingSmtpTest}>
+                      {/if}
+                      <button class="btn btn-outline-primary" type="submit" disabled={sendingSmtpTest || loadingSmtpSettings || savingSmtpSettings || clearingSmtpSettings || smtpSettings?.status !== 'configured'}>
+                        {operation === 'connection' ? (smtpTestOperation === operation ? 'Checking connection…' : 'Check connection') : (smtpTestOperation === operation ? 'Sending test email…' : 'Send test email')}
+                      </button>
+                    </form>
+                    {#if smtpTestResults[operation]}
+                      {@const result = smtpTestResults[operation]}
+                      <div class={`alert ${result.success ? 'alert-success' : 'alert-danger'} py-2 mt-3 mb-0`} role="status">
+                        <div>{result.message}</div>
+                        {#if result.detail}<div class="small mt-1">Provider detail: {result.detail}</div>{/if}
+                        {#if result.correlation_id}<div class="small mt-1">Reference: {result.correlation_id}</div>{/if}
+                      </div>
+                    {/if}
+                  </div>
+                </section>
+              {/each}
             </div>
-            {#if smtpTestError}
-              <div class="alert alert-danger py-2 mt-3 mb-0" role="alert">
-                <div>{smtpTestError}</div>
-                {#if smtpTestResult?.detail}<div class="small mt-1">Provider detail: {smtpTestResult.detail}</div>{/if}
-                {#if smtpTestResult?.correlation_id}<div class="small mt-1">Reference: {smtpTestResult.correlation_id}</div>{/if}
-              </div>
-            {:else if smtpTestResult}
-              <div class="alert alert-success py-2 mt-3 mb-0" role="status">
-                <div>{smtpTestResult.message}</div>
-                <div class="small mt-1">Stage: {smtpTestResult.stage} · Reference: {smtpTestResult.correlation_id}</div>
-              </div>
-            {/if}
           </div>
         </div>
       </div>
@@ -1736,7 +1738,7 @@
   </div>
     </div>
 
-{#if $auth.is_admin && ['maintenance', 'backups', 'file-managers', 'presets'].includes(activeSection)}
+{#if $auth.is_admin && ['cleanup', 'maintenance', 'backups', 'file-managers', 'presets'].includes(activeSection)}
   <div class="mt-4">
     <div class="d-flex flex-column flex-lg-row justify-content-between align-items-lg-end gap-3 mb-3">
       <div>
@@ -1753,14 +1755,15 @@
           <div class="card shadow-sm h-100">
             <div class="card-body bg-body-secondary bg-opacity-10">
           <p class="small text-uppercase text-body-secondary fw-semibold mb-1">Administration</p>
-          <h2 class="h4">{activeSection === 'backups' ? 'Backups' : activeSection === 'file-managers' ? 'File Managers' : activeSection === 'presets' ? 'Presets' : 'Maintenance'}</h2>
+          <h2 class="h4">{activeSection === 'cleanup' ? 'Cleanup' : activeSection === 'backups' ? 'Backups' : activeSection === 'file-managers' ? 'File Managers' : activeSection === 'presets' ? 'Presets' : 'Maintenance'}</h2>
           <p class="text-body-secondary">
-            {activeSection === 'backups' ? 'Create and restore database and media backups.' : activeSection === 'file-managers' ? 'Manage deployment media and template files.' : activeSection === 'presets' ? 'Edit product type defaults used by the product editor.' : 'Run customer-facing refreshes and regenerate graphs and PDFs.'}
+            {activeSection === 'cleanup' ? 'Scan for unused images, review previews, and remove selected files.' : activeSection === 'backups' ? 'Create and restore database and media backups.' : activeSection === 'file-managers' ? 'Manage deployment media and template files.' : activeSection === 'presets' ? 'Edit product type defaults used by the product editor.' : 'Run customer-facing refreshes and regenerate graphs and PDFs.'}
           </p>
 
-          {#if maintenanceJob && !isPdfMaintenanceJob() && !isGraphImageMaintenanceJob() && maintenanceJob.job_type !== 'refresh_customer_facing_cache'}
+          {#if activeSection === 'maintenance' && maintenanceJob && !isPdfMaintenanceJob() && !isGraphImageMaintenanceJob() && maintenanceJob.job_type !== 'refresh_customer_facing_cache'}
             <JobProgressPanel job={maintenanceJob} label={`Maintenance job: ${maintenanceJob.job_type}`} />
           {/if}
+          {#if activeSection === 'cleanup'}<ImageCleanup />{/if}
           {#if activeSection === 'maintenance'}
           <div class="card border mb-3">
             <div class="card-body">

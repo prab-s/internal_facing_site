@@ -1,4 +1,5 @@
 {% from "partials/cms_action.html" import render_action %}
+{% from "partials/cms_grid.html" import render_grid, render_row, render_card, render_card_group %}
 {% macro paint(item) -%}
 {% if item.backgroundColor %}background:{% if item.gradientEnabled and item.gradientColor %}linear-gradient({{ item.gradientAngle|default(90) }}deg,color-mix(in srgb,{{ item.backgroundColor }} {{ item.backgroundOpacity|default(1) * 100 }}%,transparent),color-mix(in srgb,{{ item.gradientColor }} {{ item.backgroundOpacity|default(1) * 100 }}%,transparent)){% else %}color-mix(in srgb,{{ item.backgroundColor }} {{ item.backgroundOpacity|default(1) * 100 }}%,transparent){% endif %};{% endif %}
 {%- endmacro %}
@@ -12,8 +13,18 @@
 </div>{% endif %}
 {%- endmacro %}
 {% macro render_sections(layout) -%}
-<div class="cms-public-layout">
+{% set flat = layout and layout|selectattr('type', 'equalto', 'row')|list|length == layout|length %}
+{% set prepared = layout|grouped_layout if flat else none %}
+<div class="cms-public-layout{% if flat %} cms-slot-layout{% endif %}"{% if flat %} style="--cms-rows:{{ prepared.rows }};--cms-row-tracks:{{ prepared.tracks }}"{% endif %}>
+{% if flat %}
+{% for item in prepared["items"] %}{% if item.type == "group" %}{{ render_card_group(item) }}{% else %}{{ render_card(item.card, item.column, item.row, item.height) }}{% endif %}{% endfor %}
+{% else %}
 {% for section in layout %}
+{% if section.type == 'row' %}
+{{ render_row(section) }}
+{% elif section.type == 'grid' %}
+{{ render_grid(section) }}
+{% else %}
 {% set section_index = loop.index %}
 {% set grouped = section.type in ['cards', 'carousel', 'accordion'] %}
 <section class="cms-public-section cms-width-{{ section.width|default('full') }} cms-type-{{ section.type }} cms-surface-{{ section.get('surface', 'card') }} cms-tone-{{ section.get('tone', 'default') }} cms-space-{{ section.get('spacing', 'md') }} cms-radius-{{ section.get('radius', 'lg') }} cms-align-{{ section.get('textAlign', 'start') }} cms-heading-{{ section.get('headingSize', 'normal') }} {% if section.get('border', false) %}border{% endif %} {% if section.get('shadow', 'none') != 'none' %}shadow-{{ section.shadow }}{% endif %}" style="{{ paint(section) }}">
@@ -46,6 +57,8 @@
     </div>
   {% endif %}
 </section>
+{% endif %}
 {% endfor %}
+{% endif %}
 </div>
 {%- endmacro %}

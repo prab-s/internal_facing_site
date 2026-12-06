@@ -106,9 +106,6 @@ async function getTemplates() {
 async function getCmsPages() {
 	return (await apiFetch("/cms/pages")).json();
 }
-async function getCmsNavigation() {
-	return (await apiFetch("/cms/navigation")).json();
-}
 async function getSeries(params = {}) {
 	const sp = new URLSearchParams(params).toString();
 	return (await apiFetch("/series" + (sp ? "?" + sp : ""))).json();
@@ -248,6 +245,6 @@ async function downloadMaintenanceJobFile(jobId) {
 async function getUsers() {
 	return (await apiFetch("/users")).json();
 }
-export { listFileManagerEntries as A, uploadProductImages as B, getRpmLines as C, getSmtpSettings as D, getSeriesById as E, reorderSeriesImages as F, startDeleteAllGraphImagesJob as I, startRefreshProductPdfJob as L, logout as M, refreshGraphImage as N, getTemplates as O, reorderProductImages as P, startRegenerateEverythingJob as R, getRegenerationOverview as S, getSeries as T, uploadSeriesImages as V, getPublicProduct as _, getAssociatedDocuments as a, getPublicSeries as b, getCmsPages as c, getProduct as d, getProductChartData as f, getProducts as g, getProductTypes as h, downloadMaintenanceJobFile as i, login as j, getUsers as k, getEfficiencyPoints as l, getProductTypePdfContext as m, deleteProductImage as n, getAuthSession as o, getProductSelectorOptions as p, deleteSeriesImage as r, getCmsNavigation as s, cancelMaintenanceJob as t, getMaintenanceJob as u, getPublicProductTypes as v, getRpmPoints as w, getQuoteRequestNotificationSettings as x, getPublicProducts as y, updateProduct as z };
+export { login as A, uploadSeriesImages as B, getRpmPoints as C, getTemplates as D, getSmtpSettings as E, startDeleteAllGraphImagesJob as F, startRefreshProductPdfJob as I, startRegenerateEverythingJob as L, refreshGraphImage as M, reorderProductImages as N, getUsers as O, reorderSeriesImages as P, updateProduct as R, getRpmLines as S, getSeriesById as T, getPublicProductTypes as _, getAssociatedDocuments as a, getQuoteRequestNotificationSettings as b, getEfficiencyPoints as c, getProductChartData as d, getProductSelectorOptions as f, getPublicProduct as g, getProducts as h, downloadMaintenanceJobFile as i, logout as j, listFileManagerEntries as k, getMaintenanceJob as l, getProductTypes as m, deleteProductImage as n, getAuthSession as o, getProductTypePdfContext as p, deleteSeriesImage as r, getCmsPages as s, cancelMaintenanceJob as t, getProduct as u, getPublicProducts as v, getSeries as w, getRegenerationOverview as x, getPublicSeries as y, uploadProductImages as z };
 
 //# sourceMappingURL=api.js.map

@@ -41,5 +41,55 @@
       <span class="footer__contact"><b class="footer__icon" aria-hidden="true">{{pdf.icon_phone}}</b>04 595 1404</span><i></i><span class="footer__contact"><b class="footer__icon" aria-hidden="true">{{pdf.icon_email}}</b>admin@venttech.co.nz</span><i></i><span class="footer__contact"><b class="footer__icon footer__icon--web" aria-hidden="true">{{pdf.icon_web}}</b>www.venttech.co.nz</span>
     </footer>
   </main>
+<script>
+function layoutProductSheet() {
+  const grid = document.querySelector('.spec-grid');
+  const cards = Array.from(grid.querySelectorAll('.spec-card'));
+  cards.forEach((card, index) => { if (!card.dataset.layoutOrder) card.dataset.layoutOrder = String(index + 1); });
+  cards.sort((a,b) => Number(a.dataset.layoutOrder) - Number(b.dataset.layoutOrder));
+  // Measure content at its final column width, including wrapped values.
+  grid.replaceChildren(...cards);
+  const measured = cards.map((card, index) => ({card, index, height: card.getBoundingClientRect().height}));
+  const columns = [document.createElement('div'), document.createElement('div')];
+  columns.forEach(column => column.className = 'spec-column');
+  const heights = [0, 0], gap = parseFloat(getComputedStyle(grid).gap) || 0;
+  measured.sort((a,b) => b.height-a.height || a.index-b.index).forEach(({card,height}) => {
+    const target = heights[0] <= heights[1] ? 0 : 1;
+    columns[target].append(card);
+    heights[target] += height + gap;
+  });
+  if (cards.length) grid.replaceChildren(...columns);
+  const stage = document.querySelector('.dimensions-section');
+  const drawing = stage.querySelector('.dimensions-image');
+  const gallery = stage.querySelector('.additional-images');
+  const images = Array.from(gallery.querySelectorAll('img'));
+  if (!drawing.querySelector('img')) drawing.replaceChildren();
+  if (!images.length) {
+    gallery.style.display = 'none';
+    stage.classList.add(drawing.querySelector('img') ? 'dimensions-section--single' : 'dimensions-section--empty');
+    return;
+  }
+  // Maximize visible supporting image area while allowing rows and columns.
+  const width = gallery.clientWidth, height = gallery.clientHeight;
+  const imageGap = parseFloat(getComputedStyle(gallery).gap) || 0;
+  let bestColumns = 1, bestArea = -1;
+  for (let count = 1; count <= images.length; count++) {
+    const rows = Math.ceil(images.length / count);
+    const cellWidth = (width-imageGap*(count-1))/count;
+    const cellHeight = (height-imageGap*(rows-1))/rows;
+    if (cellWidth <= 0 || cellHeight <= 0) continue;
+    const area = images.reduce((total,image) => {
+      const ratio = image.naturalWidth / image.naturalHeight || 1;
+      const fittedWidth = Math.min(cellWidth, cellHeight*ratio);
+      return total + fittedWidth*fittedWidth/ratio;
+    },0);
+    if (area > bestArea) { bestArea = area; bestColumns = count; }
+  }
+  gallery.style.setProperty('--gallery-columns', bestColumns);
+  gallery.style.setProperty('--gallery-rows', Math.ceil(images.length/bestColumns));
+}
+window.addEventListener('load', () => document.fonts.ready.then(layoutProductSheet));
+window.addEventListener('beforeprint', layoutProductSheet);
+</script>
 </body>
 </html>

@@ -1,8 +1,8 @@
-import { _ as escape_html, a as ensure_array_like, c as slot, d as unsubscribe_stores, h as attr, l as store_get, n as attr_style, r as bind_props, t as attr_class } from "./server2.js";
+import { _ as escape_html, a as ensure_array_like, c as slot, d as unsubscribe_stores, h as attr, l as store_get, n as attr_style, r as bind_props, t as attr_class, u as stringify } from "./server2.js";
 import { i as fallback } from "./utils.js";
 import { n as onDestroy } from "./index-server.js";
 import { n as beforeNavigate } from "./navigation.js";
-import { B as uploadProductImages, C as getRpmLines, L as startRefreshProductPdfJob, N as refreshGraphImage, P as reorderProductImages, d as getProduct, g as getProducts, l as getEfficiencyPoints, n as deleteProductImage, w as getRpmPoints, z as updateProduct } from "./api.js";
+import { C as getRpmPoints, I as startRefreshProductPdfJob, M as refreshGraphImage, N as reorderProductImages, R as updateProduct, S as getRpmLines, c as getEfficiencyPoints, h as getProducts, n as deleteProductImage, u as getProduct, z as uploadProductImages } from "./api.js";
 import { a as getChartTheme, i as ECharts, n as buildFullChartOption, r as RPM_BAND_FALLBACK_COLORS, t as FULL_CHART_LINE_DEFINITIONS } from "./fullChart.js";
 import { n as runMaintenanceJob, t as JobProgressPanel } from "./JobProgressPanel.js";
 import { t as AssociatedDocumentsPanel } from "./AssociatedDocumentsPanel.js";
@@ -53,6 +53,13 @@ function moveOverlayPoint(points, id, key, airflow, value, createId) {
 		return [...points.map((point) => point.id === id ? updated : point), retained];
 	}
 	return points.map((point) => point.id === id ? updated : point);
+}
+// src/lib/editor/productChooserState.js
+var returnState = null;
+function takeProductChooserState(productId) {
+	const state = returnState;
+	returnState = null;
+	return state?.productId === Number(productId) ? state : null;
 }
 // src/lib/editor/GraphPointPagination.svelte
 function GraphPointPagination($$renderer, $$props) {
@@ -170,14 +177,15 @@ function ProductMediaPanel($$renderer, $$props) {
 function ProductWorkspace($$renderer, $$props) {
 	$$renderer.component(($$renderer) => {
 		var $$store_subs;
-		let productTemplateOptions, graphOptionsKey, editorFanAcousticVariant, editorFanAcousticRunningColumnLabel, currentProductTypeForForm;
+		let imageSeries, productTemplateOptions, graphOptionsKey, editorFanAcousticVariant, editorFanAcousticRunningColumnLabel, currentProductTypeForForm;
 		let initialMode = fallback($$props["initialMode"], "select");
 		let initialProductId = fallback($$props["initialProductId"], "");
 		let initialSeriesId = fallback($$props["initialSeriesId"], "");
 		let initialSelectionOnly = fallback($$props["initialSelectionOnly"], false);
-		let products = [];
-		let productTypes = [];
-		let seriesRecords = [];
+		const restoredChooser = initialSelectionOnly ? takeProductChooserState(initialProductId) : null;
+		let products = restoredChooser?.products ?? [];
+		let productTypes = restoredChooser?.productTypes ?? [];
+		let seriesRecords = restoredChooser?.seriesRecords ?? [];
 		let templateRegistry = {
 			product_templates: [],
 			series_templates: []
@@ -216,8 +224,8 @@ function ProductWorkspace($$renderer, $$props) {
 		let refreshingTemplates = false;
 		let refreshingProductPdfJob = null;
 		let refreshingProductGraphId = null;
-		let editExistingProductTypeKey = "";
-		let editExistingSeriesId = "";
+		let editExistingProductTypeKey = restoredChooser?.productTypeKey ?? "";
+		let editExistingSeriesId = restoredChooser?.seriesId ?? "";
 		let createTemplateSelectionSource = {
 			printed: "auto",
 			online: "auto"
@@ -1227,6 +1235,7 @@ function ProductWorkspace($$renderer, $$props) {
 			});
 			zr.on("click", handleChartClick);
 		}
+		$: imageSeries = seriesRecords.find((series) => Number(series.id) === Number(productForm.series_id));
 		$: specificationGroupOpenState = syncSpecificationGroupOpenState(parameterGroups, specificationGroupOpenState);
 		$: productTemplateOptions = templateRegistry.product_templates ?? [];
 		$: {
@@ -1270,19 +1279,21 @@ function ProductWorkspace($$renderer, $$props) {
 		let $$settled = true;
 		let $$inner_renderer;
 		function $$render_inner($$renderer) {
-			if (error) $$renderer.push(`<!--[0--><div class="alert alert-danger editor-error" role="alert" aria-live="assertive">${escape_html(error)}</div>`);
-			else $$renderer.push("<!--[-1-->");
-			$$renderer.push(`<!--]--> `);
-			if (successMessages.length) {
-				$$renderer.push(`<!--[0--><div class="success-toast shadow-lg svelte-py4xdp" role="status" aria-live="polite" aria-atomic="true"><div class="alert alert-success mb-0 success-toast-alert svelte-py4xdp"><!--[-->`);
-				const each_array = ensure_array_like(successMessages);
-				for (let $$index = 0, $$length = each_array.length; $$index < $$length; $$index++) {
-					let message = each_array[$$index];
-					$$renderer.push(`<div>${escape_html(message)}</div>`);
-				}
-				$$renderer.push(`<!--]--> <!---->`);
-				$$renderer.push(`<div class="success-toast-progress svelte-py4xdp"></div>`);
-				$$renderer.push(`<!----></div></div>`);
+			if (error || successMessages.length) {
+				$$renderer.push(`<!--[0--><div>`);
+				if (error) $$renderer.push(`<!--[0--><div class="alert alert-danger d-flex align-items-start gap-3" role="alert"><div class="flex-grow-1">${escape_html(error)}</div> <button class="btn-close flex-shrink-0" aria-label="Dismiss error"></button></div>`);
+				else $$renderer.push("<!--[-1-->");
+				$$renderer.push(`<!--]--> `);
+				if (successMessages.length) {
+					$$renderer.push(`<!--[0--><div class="alert alert-success d-flex align-items-start gap-3" role="status"><div class="flex-grow-1"><!--[-->`);
+					const each_array = ensure_array_like(successMessages);
+					for (let $$index = 0, $$length = each_array.length; $$index < $$length; $$index++) {
+						let message = each_array[$$index];
+						$$renderer.push(`<div>${escape_html(message)}</div>`);
+					}
+					$$renderer.push(`<!--]--></div> <button class="btn-close flex-shrink-0" aria-label="Dismiss notification"></button></div>`);
+				} else $$renderer.push("<!--[-1-->");
+				$$renderer.push(`<!--]--></div>`);
 			} else $$renderer.push("<!--[-1-->");
 			$$renderer.push(`<!--]--> `);
 			if (mode === "select") $$renderer.push(`<!--[0--><div class="card shadow-sm col-12 col-xl-8 mx-auto"><div class="card-body"><h2 class="h5">Editor Actions</h2> <p>Choose whether you want to create a new product or open an existing one
@@ -1290,7 +1301,7 @@ function ProductWorkspace($$renderer, $$props) {
 			else $$renderer.push("<!--[-1-->");
 			$$renderer.push(`<!--]--> `);
 			if (mode !== "select") {
-				$$renderer.push(`<!--[0--><div class="editor-action-bar shadow-sm rounded-3 mb-3 svelte-py4xdp"><div class="d-flex flex-wrap align-items-center justify-content-between gap-2"><div class="small text-body-secondary">`);
+				$$renderer.push(`<!--[0--><div role="region" aria-label="Product editor actions"><div class="d-flex flex-wrap align-items-center justify-content-between gap-2"><div class="small text-body-secondary">`);
 				if (mode === "create") $$renderer.push(`<!--[0-->Creating a new product`);
 				else $$renderer.push(`<!--[-1-->Editing an existing product`);
 				$$renderer.push(`<!--]--></div> <div class="d-flex flex-wrap gap-2 align-items-center"><button class="btn btn-outline-secondary"${attr("disabled", savingMapPoints, true)}>${escape_html(allAccordionsOpen ? "Collapse All" : "Expand All")}</button> `);
@@ -1753,7 +1764,7 @@ function ProductWorkspace($$renderer, $$props) {
 					class: "form-select",
 					id: "edit-existing-series",
 					value: editExistingSeriesId,
-					disabled: true
+					disabled: !editExistingProductTypeKey
 				}, ($$renderer) => {
 					$$renderer.option({ value: "" }, ($$renderer) => {
 						$$renderer.push(`All series`);
@@ -1773,7 +1784,7 @@ function ProductWorkspace($$renderer, $$props) {
 					class: "form-select",
 					id: "edit-fan-select",
 					value: selectedProductId,
-					disabled: true
+					disabled: !editExistingProductTypeKey
 				}, ($$renderer) => {
 					$$renderer.option({ value: null }, ($$renderer) => {
 						$$renderer.push(`— Select product —`);
@@ -2032,6 +2043,31 @@ function ProductWorkspace($$renderer, $$props) {
 						$$settled = false;
 					},
 					children: ($$renderer) => {
+						if (imageSeries?.share_primary_image) {
+							$$renderer.push(`<!--[0--><div class="mb-3"><h3 class="h6">Primary image</h3> <div class="d-flex align-items-center gap-3"><label for="product-image-override"${attr_class("", void 0, {
+								"fw-bold": !productForm.override_series_image,
+								"text-body-secondary": productForm.override_series_image
+							})}>Use series image</label> <div class="form-check form-switch m-0"><input id="product-image-override" class="form-check-input" type="checkbox" role="switch" aria-label="Use this product’s own primary image instead of the series image"${attr("checked", productForm.override_series_image, true)}/></div> <label for="product-image-override"${attr_class("", void 0, {
+								"fw-bold": productForm.override_series_image,
+								"text-body-secondary": !productForm.override_series_image
+							})}>Use product’s own image</label></div> `);
+							if (!productForm.override_series_image) {
+								$$renderer.push(`<!--[0--><p class="small mt-2">Using the primary image from ${escape_html(imageSeries.name)}. Changes to that series image automatically apply here. Your own product images below are preserved.</p> `);
+								if (imageSeries.primary_series_image_url) $$renderer.push(`<!--[0--><img${attr("src", imageSeries.primary_series_image_url)}${attr("alt", `Primary image inherited from ${stringify(imageSeries.name)}`)} style="max-width:240px;max-height:180px;object-fit:contain"/>`);
+								else $$renderer.push(`<!--[-1--><p>No primary image has been selected for ${escape_html(imageSeries.name)}.</p>`);
+								$$renderer.push(`<!--]-->`);
+							} else {
+								$$renderer.push(`<!--[-1--><p class="small mt-2">Using the first image in Product images below. Changes to the series image do not apply to this product.</p> `);
+								if (productImages[0]) $$renderer.push(`<!--[0--><img${attr("src", productImages[0].url)} alt="This product’s primary image" style="max-width:240px;max-height:180px;object-fit:contain"/>`);
+								else $$renderer.push(`<!--[-1--><p class="small">No product primary image selected. Upload an image below.</p>`);
+								$$renderer.push(`<!--]-->`);
+							}
+							$$renderer.push(`<!--]--> `);
+							if (Boolean(productForm.override_series_image) !== Boolean(currentProduct?.override_series_image) || String(productForm.series_id || "") !== String(currentProduct?.series_id || "")) $$renderer.push(`<!--[0--><p class="small text-warning mt-2" role="status">Unsaved image settings — save the product to apply this selection.</p>`);
+							else $$renderer.push("<!--[-1-->");
+							$$renderer.push(`<!--]--></div>`);
+						} else $$renderer.push("<!--[-1-->");
+						$$renderer.push(`<!--]--> `);
 						ProductMediaPanel($$renderer, {
 							productForm,
 							productImages,
@@ -2056,6 +2092,7 @@ function ProductWorkspace($$renderer, $$props) {
 								$$settled = false;
 							}
 						});
+						$$renderer.push(`<!---->`);
 					},
 					$$slots: { default: true }
 				});

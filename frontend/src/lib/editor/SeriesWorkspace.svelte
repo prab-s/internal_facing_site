@@ -1,4 +1,5 @@
 <script>
+  import { floatingEditorPanel } from '#lib/editor/floatingEditorPanel.js';
   import { onMount } from 'svelte';
   import { goto } from '$app/navigation';
   import {
@@ -50,6 +51,7 @@
   function resetDraft(series = null) {
     return {
       id: series?.id ?? null,
+      share_primary_image: series?.share_primary_image ?? false,
       name: series?.name ?? '',
       product_type_key: series?.product_type_key ?? '',
       contents_description: series?.contents_description ?? '',
@@ -270,6 +272,8 @@
     saving = true;
     try {
       const body = {
+        share_primary_image: seriesDraft.share_primary_image,
+        primary_product_image_id: null,
         name: seriesDraft.name,
         product_type_key: seriesDraft.product_type_key,
         contents_description: seriesDraft.contents_description,
@@ -420,11 +424,21 @@
 
 <div class="row justify-content-center">
   <div class="col-12 col-xxl-12">
-    {#if error}
-      <div class="alert alert-danger">{error}</div>
-    {/if}
-    {#if success}
-      <div class="alert alert-success">{success}</div>
+    {#if error || success}
+      <div use:floatingEditorPanel={'top'}>
+        {#if error}
+          <div class="alert alert-danger d-flex align-items-start gap-3" role="alert">
+            <div class="flex-grow-1">{error}</div>
+            <button class="btn-close flex-shrink-0" aria-label="Dismiss error" on:click={() => error = ''}></button>
+          </div>
+        {/if}
+        {#if success}
+          <div class="alert alert-success d-flex align-items-start gap-3" role="status">
+            <div class="flex-grow-1">{success}</div>
+            <button class="btn-close flex-shrink-0" aria-label="Dismiss notification" on:click={() => success = ''}></button>
+          </div>
+        {/if}
+      </div>
     {/if}
 
     <div class="card shadow-sm">
@@ -541,7 +555,7 @@
           </div>
         </div>
 
-        <div class="d-flex flex-wrap gap-2 mt-3">
+        <div class="d-flex flex-wrap gap-2" use:floatingEditorPanel={'bottom'} role="region" aria-label="Series editor actions">
           <button class="btn btn-primary" on:click={saveSeries} disabled={saving || seriesHydrating || Boolean(seriesHydrationError)}>{saving ? 'Saving...' : seriesHydrating ? 'Loading Series...' : 'Save Series'}</button>
           {#if seriesDraft.id}
             <a class="btn btn-outline-primary" href={seriesViewerUrl(seriesDraft.id)}>
@@ -560,6 +574,25 @@
 
         {#if mode === 'edit' && seriesDraft.id}
           <div class="mt-3">
+            <div class="card card-body mb-3">
+              <h3 class="h6">Product image sharing</h3>
+              <div class="d-flex align-items-center gap-3">
+                <label for="series-image-sharing" class:fw-bold={!seriesDraft.share_primary_image} class:text-body-secondary={seriesDraft.share_primary_image}>Products use their own images</label>
+                <div class="form-check form-switch m-0">
+                  <input id="series-image-sharing" class="form-check-input" type="checkbox" role="switch" aria-label="Share the series primary image with products" bind:checked={seriesDraft.share_primary_image} />
+                </div>
+                <label for="series-image-sharing" class:fw-bold={seriesDraft.share_primary_image} class:text-body-secondary={!seriesDraft.share_primary_image}>Products use the series image</label>
+              </div>
+              {#if seriesDraft.share_primary_image}
+                <p class="mt-2 mb-1">Products use the first image in Series Images below, unless a product is set to use its own image. Reordering Series Images changes the shared primary image.</p>
+                {#if !seriesImages.length}<p class="small mb-1">Add an image in Series Images below so products have a shared primary image.</p>{/if}
+              {:else}
+                <p class="mt-2 mb-1">Products use their own primary images. The series image is not shared.</p>
+              {/if}
+              {#if Boolean(seriesDraft.share_primary_image) !== Boolean(seriesRecords.find((item) => item.id === seriesDraft.id)?.share_primary_image) || seriesRecords.find((item) => item.id === seriesDraft.id)?.primary_product_image_id}
+                <p class="small text-warning mb-0" role="status">Unsaved image settings — save the series to apply this selection.</p>
+              {/if}
+            </div>
             <SeriesMediaPanel
               seriesForm={seriesDraft}
               bind:pendingImageFiles

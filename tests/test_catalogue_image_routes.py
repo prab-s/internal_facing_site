@@ -125,3 +125,84 @@ def test_failed_migration_keeps_source_and_database_reference(catalogue):
     db.expire_all()
     assert image.file_name == 'broken.bmp'
     assert source.read_bytes() == b'broken image'
+
+
+def migrated_image(catalogue, kind):
+    db, product_id, series_id = catalogue
+    owner_id = product_id if kind == 'product' else series_id
+    model = ProductImage if kind == 'product' else SeriesImage
+    image = model(**{f'{kind}_id': owner_id}, file_name='migration.bmp', sort_order=0)
+    db.add(image)
+    db.commit()
+    getattr(main, f'{kind}_image_target_path')(owner_id, image.file_name).write_bytes(image_bytes(fmt='BMP'))
+    assert main.migrate_catalogue_images() == 1
+    db.expire_all()
+    source = getattr(main, f'{kind}_image_path')(owner_id, image.file_name)
+    preview = source.with_name(main.preview_name(image.file_name))
+    state = source.parent / '.migration-state' / f'{image.id}.json'
+    return image, source, preview, state
+
+
+@pytest.mark.parametrize('kind', ['product', 'series'])
+def test_completed_migration_skips_image_decoding(catalogue, monkeypatch, kind):
+    from backend import image_processing
+    _, source, preview, state = migrated_image(catalogue, kind)
+    timestamps = [path.stat().st_mtime_ns for path in (source, preview, state)]
+
+    def unexpected_conversion(*args, **kwargs):
+        pytest.fail('An unchanged migrated image or preview was decoded again')
+
+    monkeypatch.setattr(main, 'convert_image', unexpected_conversion)
+    monkeypatch.setattr(image_processing, 'convert_image', unexpected_conversion)
+    assert main.migrate_catalogue_images() == 0
+    assert [path.stat().st_mtime_ns for path in (source, preview, state)] == timestamps
+
+
+@pytest.mark.parametrize('kind', ['product', 'series'])
+def test_replacing_processed_image_invalidates_migration_state(catalogue, kind):
+    _, source, _, state = migrated_image(catalogue, kind)
+    previous_state = state.read_bytes()
+    source.write_bytes(image_bytes(fmt='BMP'))
+    assert main.migrate_catalogue_images() == 1
+    with Image.open(source) as image:
+        assert image.format == 'JPEG'
+        assert image.info['progressive']
+    assert state.read_bytes() != previous_state
+
+
+@pytest.mark.parametrize('kind', ['product', 'series'])
+@pytest.mark.parametrize('preview_status', ['missing', 'stale'])
+def test_skipped_migration_repairs_preview(catalogue, monkeypatch, kind, preview_status):
+    import os
+    _, source, preview, _ = migrated_image(catalogue, kind)
+    if preview_status == 'missing':
+        preview.unlink()
+    else:
+        os.utime(preview, ns=(1, 1))
+    before = source.read_bytes()
+    monkeypatch.setattr(main, 'convert_image', lambda *args: pytest.fail('Canonical source was reconverted'))
+    assert main.migrate_catalogue_images() == 0
+    assert source.read_bytes() == before
+    assert preview.stat().st_mtime_ns >= source.stat().st_mtime_ns
+    with Image.open(preview) as image:
+        assert image.format == 'JPEG'
+
+
+@pytest.mark.parametrize('invalid_state', ['missing', 'corrupt', 'old_version'])
+def test_unusable_migration_state_is_rebuilt(catalogue, monkeypatch, invalid_state):
+    import json
+    from unittest.mock import Mock
+    _, _, _, state = migrated_image(catalogue, 'product')
+    if invalid_state == 'missing':
+        state.unlink()
+    elif invalid_state == 'corrupt':
+        state.write_text('invalid json')
+    else:
+        previous = json.loads(state.read_text())
+        previous['version'] = 0
+        state.write_text(json.dumps(previous))
+    convert = Mock(wraps=main.convert_image)
+    monkeypatch.setattr(main, 'convert_image', convert)
+    assert main.migrate_catalogue_images() == 0
+    convert.assert_called_once()
+    assert json.loads(state.read_text())['version'] == 1

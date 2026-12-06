@@ -1,6 +1,8 @@
 const quoteRequestContext = window.__QUOTE_REQUEST_CONTEXT__ || {};
 const quoteRequestConfig = window.__QUOTE_REQUEST_CONFIG__ || { endpointUrl: "/api/quote-requests" };
 const quoteRequestWorkflow = window.__QUOTE_REQUEST_WORKFLOW__ || {};
+const wording = quoteRequestWorkflow.wording || {};
+const copy = (key, fallback) => wording[key] || fallback;
 const quoteRequestModal = document.getElementById("quoteRequestModal");
 const quoteRequestForm = quoteRequestModal?.querySelector("[data-quote-request-form]") || null;
 const quoteRequestStatus = quoteRequestModal?.querySelector("[data-quote-request-status]") || null;
@@ -16,40 +18,26 @@ const quoteRequestConfirmationOk = quoteRequestModal?.querySelector("[data-quote
 const quoteRequestCancel = quoteRequestModal?.querySelector('.modal-footer [data-bs-dismiss="modal"]') || null;
 const quoteRequestBody = quoteRequestModal?.querySelector(".modal-body") || null;
 
-// CMS actions are declarative: the CMS never stores executable JavaScript.
-// Consumers can listen for these events, while the built-in enquiry event has
-// a useful default behaviour for the customer-facing site.
-document.addEventListener("click", (event) => {
-  const trigger = event.target instanceof Element ? event.target.closest("[data-cms-event]") : null;
-  if (!trigger) return;
-  const eventName = trigger.getAttribute("data-cms-event");
-  if (!eventName) return;
-  window.dispatchEvent(new CustomEvent(eventName, { detail: { trigger } }));
-  if (eventName === "open-enquiry" && quoteRequestModal && window.bootstrap?.Modal) {
-    event.preventDefault();
-    window.bootstrap.Modal.getOrCreateInstance(quoteRequestModal).show();
-  }
-});
 const defaultSubmitLabel = quoteRequestSubmit?.textContent || "Send enquiry";
 const suggestedAttributeLabels = {
-  airflow: "Airflow",
-  pressure: "Pressure",
-  power: "Power",
-  efficiency: "Efficiency",
-  noise: "Noise",
-  size: "Size",
-  temperature: "Temperature",
-  mounting: "Mounting",
+  airflow: copy("airflow_attribute_label", "Airflow"),
+  pressure: copy("pressure_attribute_label", "Pressure"),
+  power: copy("power_attribute_label", "Power"),
+  efficiency: copy("efficiency_attribute_label", "Efficiency"),
+  noise: copy("noise_attribute_label", "Noise"),
+  size: copy("size_attribute_label", "Size"),
+  temperature: copy("temperature_attribute_label", "Temperature"),
+  mounting: copy("mounting_attribute_label", "Mounting"),
 };
 const tailoredRequirementDefinitions = {
-  airflow_max: { attribute: "airflow", label: "Maximum airflow" },
-  pressure_max: { attribute: "pressure", label: "Maximum pressure" },
-  power_limit: { attribute: "power", label: "Maximum power" },
-  efficiency_max: { attribute: "efficiency", label: "Efficiency requirement" },
-  noise_max: { attribute: "noise", label: "Maximum noise" },
-  size_max: { attribute: "size", label: "Maximum dimensions" },
-  temperature_max: { attribute: "temperature", label: "Maximum operating temperature" },
-  mounting_requirement: { attribute: "mounting", label: "Mounting requirement" },
+  airflow_max: { attribute: "airflow", label: copy("airflow_max_label", "Maximum airflow") },
+  pressure_max: { attribute: "pressure", label: copy("pressure_max_label", "Maximum pressure") },
+  power_limit: { attribute: "power", label: copy("power_limit_label", "Maximum power") },
+  efficiency_max: { attribute: "efficiency", label: copy("efficiency_max_label", "Efficiency requirement") },
+  noise_max: { attribute: "noise", label: copy("noise_max_label", "Maximum noise") },
+  size_max: { attribute: "size", label: copy("size_max_label", "Maximum dimensions") },
+  temperature_max: { attribute: "temperature", label: copy("temperature_max_label", "Maximum operating temperature") },
+  mounting_requirement: { attribute: "mounting", label: copy("mounting_requirement_label", "Mounting requirement") },
 };
 
 let submitInFlight = false;
@@ -215,7 +203,7 @@ function clearStatus() {
 }
 
 function responseErrorMessage(response, parsed, rawText) {
-  const fallback = "We could not send your enquiry right now. Please try again.";
+  const fallback = copy("error_text", "We could not send your enquiry right now. Please try again.");
   const contentType = response?.headers?.get("content-type")?.toLowerCase() || "";
   const candidate = typeof parsed?.detail === "string"
     ? parsed.detail
@@ -236,7 +224,7 @@ function setSubmitting(isSubmitting) {
   submitInFlight = isSubmitting;
   if (quoteRequestSubmit) {
     quoteRequestSubmit.disabled = isSubmitting;
-    quoteRequestSubmit.textContent = isSubmitting ? "Sending..." : defaultSubmitLabel;
+    quoteRequestSubmit.textContent = isSubmitting ? copy("sending_label", "Sending...") : defaultSubmitLabel;
   }
   if (quoteRequestForm) {
     quoteRequestForm.setAttribute("aria-busy", isSubmitting ? "true" : "false");
@@ -246,13 +234,13 @@ function setSubmitting(isSubmitting) {
 function getContextParts() {
   const parts = [];
   if (quoteRequestContext.product?.model) {
-    parts.push(`Product: ${quoteRequestContext.product.model}`);
+    parts.push(`${copy("product_context_label", "Product")}: ${quoteRequestContext.product.model}`);
   }
   if (quoteRequestContext.series?.name) {
-    parts.push(`Series: ${quoteRequestContext.series.name}`);
+    parts.push(`${copy("series_context_label", "Series")}: ${quoteRequestContext.series.name}`);
   }
   if (quoteRequestContext.productType?.label) {
-    parts.push(`Product type: ${quoteRequestContext.productType.label}`);
+    parts.push(`${copy("product_type_context_label", "Product type")}: ${quoteRequestContext.productType.label}`);
   }
   if (!parts.length && quoteRequestContext.pageTitle) {
     parts.push(text(quoteRequestContext.pageTitle));
@@ -283,33 +271,33 @@ function populateContext() {
   const suggestionsNode = quoteRequestModal.querySelector("[data-quote-request-suggestions]");
 
   if (titleNode) {
-    titleNode.textContent = quoteRequestContext.pageCardTitle || quoteRequestContext.primaryLabel || quoteRequestContext.pageTitle || "Current page";
+    titleNode.textContent = quoteRequestContext.pageCardTitle || quoteRequestContext.primaryLabel || quoteRequestContext.pageTitle || copy("context_title_fallback", "Current page");
   }
 
   if (summaryNode) {
-    summaryNode.textContent = quoteRequestContext.pageCardSummary || quoteRequestContext.pageSummary || "Tell us what you need and we will help shape the right quote.";
+    summaryNode.textContent = quoteRequestContext.pageCardSummary || quoteRequestContext.pageSummary || copy("context_summary_fallback", "Tell us what you need and we will help shape the right quote.");
   }
 
   if (chipsNode) {
     const chips = buildContextChips();
     chipsNode.innerHTML = chips.length
       ? chips.map((chip) => `<span class="quote-request-chip">${escapeHtml(chip)}</span>`).join("")
-      : '<span class="quote-request-chip quote-request-chip--muted">General enquiry</span>';
+      : `<span class="quote-request-chip quote-request-chip--muted">${escapeHtml(copy("general_enquiry_label", "General enquiry"))}</span>`;
   }
 
   if (suggestionsNode) {
     const suggestions = Array.isArray(quoteRequestContext.suggestedAttributes) ? quoteRequestContext.suggestedAttributes : [];
     suggestionsNode.innerHTML = suggestions.length
-      ? `<div class="quote-request-suggestions__label">Suggested for this page</div>${suggestions.map((attribute) => `<button type="button" class="quote-request-suggestion-chip" data-quote-request-suggestion="${escapeHtml(attribute)}">${escapeHtml(suggestedAttributeLabels[attribute] || attribute)}</button>`).join("")}`
-      : '<div class="quote-request-suggestions__empty text-muted small">No family-specific suggestions available.</div>';
+      ? `<div class="quote-request-suggestions__label">${escapeHtml(copy("suggestions_label", "Suggested for this page"))}</div>${suggestions.map((attribute) => `<button type="button" class="quote-request-suggestion-chip" data-quote-request-suggestion="${escapeHtml(attribute)}">${escapeHtml(suggestedAttributeLabels[attribute] || attribute)}</button>`).join("")}`
+      : `<div class="quote-request-suggestions__empty text-muted small">${escapeHtml(copy("no_suggestions_text", "No family-specific suggestions available."))}</div>`;
   }
 }
 
 function buildRequestPathMessage(requestType) {
   return {
-    standard: "Quote this item",
-    tailored: "Tailored enquiry",
-    unsure: "Help me choose",
+    standard: copy("standard_title", "Quote this item"),
+    tailored: copy("tailored_title", "Tailored enquiry"),
+    unsure: copy("unsure_title", "Help me choose"),
   }[requestType] || "Enquiry";
 }
 
@@ -479,24 +467,24 @@ function confirmationRows(payload) {
   const target = payload.page_context?.enquiry_workflow?.performance_target || {};
   const tailoredRequirements = Object.values(payload.page_context?.tailored_requirements || {});
   const helperDetails = [
-    ["Looking for", payload.helper_thing], ["Room or space size", payload.helper_room_size],
-    ["Three-phase power", payload.helper_three_phase], ["Constraints or preferences", payload.helper_constraints],
+    [copy("helper_thing_label", "Looking for"), payload.helper_thing], [copy("helper_room_size_label", "Room or space size"), payload.helper_room_size],
+    [copy("helper_three_phase_label", "Three-phase power"), copy({ yes:"helper_yes", no:"helper_no", "not-sure":"helper_not_sure" }[payload.helper_three_phase], payload.helper_three_phase)], [copy("helper_constraints_label", "Constraints or preferences"), payload.helper_constraints],
   ];
   const currentObject = buildContextChips().join(" · ");
   const rows = [
-    ["Enquiry", payload.request_type_label],
-    ["Current item", currentObject],
-    ["Name", payload.name],
-    ["Email", payload.email],
-    ["Company", payload.company],
-    ["Phone", payload.phone],
-    ["Airflow", target.airflow],
-    ["Pressure", target.pressure],
+    [copy("summary_enquiry_label", "Enquiry"), payload.request_type_label],
+    [copy("summary_item_label", "Current item"), currentObject],
+    [copy("name_label", "Name"), payload.name],
+    [copy("email_label", "Email"), payload.email],
+    [copy("company_label", "Company"), payload.company],
+    [copy("phone_label", "Phone"), payload.phone],
+    [copy("airflow_context_label", "Airflow"), target.airflow],
+    [copy("pressure_context_label", "Pressure"), target.pressure],
     ...tailoredRequirements.map((requirement) => [requirement.label, requirement.value]),
     ...helperDetails,
-    ["Notes", payload.short_notes],
+    [copy("notes_label", "Notes"), payload.short_notes],
   ].filter(([, value]) => text(value));
-  return rows.map(([label, value]) => `<div class="quote-request-confirmation__row${label === "Notes" ? " quote-request-confirmation__row--notes" : ""}"><strong>${escapeHtml(label)}</strong><span>${escapeHtml(value)}</span></div>`).join("");
+  return rows.map(([label, value]) => `<div class="quote-request-confirmation__row${label === copy("notes_label", "Notes") ? " quote-request-confirmation__row--notes" : ""}"><strong>${escapeHtml(label)}</strong><span>${escapeHtml(value)}</span></div>`).join("");
 }
 
 function showConfirmation(payload) {
@@ -561,7 +549,7 @@ async function submitQuoteRequest(event) {
     quoteRequestForm.reset();
     syncRequestPathDetails();
   } catch (error) {
-    setStatus("danger", error instanceof Error ? error.message : "We could not send your enquiry right now.");
+    setStatus("danger", error instanceof Error ? error.message : copy("error_text", "We could not send your enquiry right now."));
   } finally {
     setSubmitting(false);
   }

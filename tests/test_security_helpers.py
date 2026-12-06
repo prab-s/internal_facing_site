@@ -81,3 +81,17 @@ def test_zip_member_validation_accepts_expected_relative_paths():
         archive.writestr("data/product_images/image.png", "safe")
 
     validate_zip_members(output.getvalue())
+
+
+def test_rich_text_presets_keep_portable_type_metrics_and_inert_style_markers():
+    from backend.security import sanitize_rich_text, _fallback_sanitize_rich_text
+    html = '<p data-text-style="lead" style="font-family:Arial, Helvetica, sans-serif;font-size:1.125rem;line-height:1.55;font-weight:400;letter-spacing:0px;color:#732323" onclick="bad()">Read <strong>this</strong> <a href="https://example.com">link</a></p>'
+    for clean in (sanitize_rich_text, _fallback_sanitize_rich_text):
+        result = clean(html)
+        assert 'data-text-style="lead"' in result
+        assert 'line-height:1.55' in result.replace(' ', '')
+        assert 'letter-spacing:0px' in result.replace(' ', '')
+        assert 'font-size:1.125rem' in result.replace(' ', '')
+        assert '<strong>this</strong>' in result
+        assert 'href="https://example.com"' in result
+        assert 'onclick' not in result

@@ -28,8 +28,11 @@ def _backend_media_url(media_path: str) -> str:
 
 
 @router.get("/api/public/media/{media_path:path}")
+@router.get("/api/public/cms-media/{media_path:path}")
 async def proxy_public_media(request: Request, media_path: str):
-    backend_url = _backend_media_url(f"/api/public/media/{media_path}")
+    backend_url = (f"{settings.backend_api_base_url}/api/public/cms-media/{media_path}"
+                   if request.url.path.startswith('/api/public/cms-media/')
+                   else _backend_media_url(f"/api/public/media/{media_path}"))
     query_string = request.url.query
     if query_string:
         backend_url = f"{backend_url}?{query_string}"

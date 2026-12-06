@@ -1,4 +1,4 @@
-import { v as getPublicProductTypes, y as getPublicProducts } from "../../../chunks/api.js";
+import { _ as getPublicProductTypes, v as getPublicProducts } from "../../../chunks/api.js";
 import { error } from "@sveltejs/kit";
 // src/routes/products/+page.js
 async function load({ fetch, url }) {

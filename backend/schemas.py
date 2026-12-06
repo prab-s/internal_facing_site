@@ -444,6 +444,7 @@ class BulkImportResponse(BaseModel):
     updated_products: int = 0
     created_series_images: int = 0
     created_product_images: int = 0
+    finalization_failures: list[dict] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)
     errors: list[str] = Field(default_factory=list)
 
@@ -476,6 +477,8 @@ class BulkImageImportResponse(BaseModel):
 
 
 class SeriesBase(_RichTextAliasMixin):
+    share_primary_image: bool = False
+    primary_product_image_id: Optional[int] = None
     name: str
     product_type_key: str
     description1_html: Optional[str] = None
@@ -500,6 +503,8 @@ class SeriesCreate(SeriesBase):
 
 
 class SeriesUpdate(_RichTextAliasMixin):
+    share_primary_image: bool = False
+    primary_product_image_id: Optional[int] = None
     name: Optional[str] = None
     product_type_key: Optional[str] = None
     description1_html: Optional[str] = None
@@ -520,6 +525,8 @@ class SeriesUpdate(_RichTextAliasMixin):
 
 
 class SeriesResponse(BaseModel):
+    share_primary_image: bool = False
+    primary_product_image_id: Optional[int] = None
     id: int
     name: str
     product_type_key: Optional[str] = None
@@ -622,6 +629,7 @@ class FanAcousticTable(BaseModel):
 
 
 class ProductBase(_RichTextAliasMixin):
+    override_series_image: bool = False
     model: str
     product_type_key: Optional[str] = "fan"
     series_id: Optional[int] = None
@@ -657,6 +665,7 @@ class ProductCreate(ProductBase):
 
 
 class ProductUpdate(_RichTextAliasMixin):
+    override_series_image: bool = False
     model: Optional[str] = None
     product_type_key: Optional[str] = None
     series_id: Optional[int] = None
@@ -995,7 +1004,22 @@ class QuoteRequestEmailTestResponse(BaseModel):
 
 
 class SMTPTestRequest(BaseModel):
-    recipient_email: Optional[str] = None
+    operation: Optional[Literal["connection", "delivery"]] = None
+    recipient_email: Optional[str] = Field(default=None, max_length=254)
+
+    @model_validator(mode="after")
+    def validate_operation(self):
+        import re
+
+        recipient = (self.recipient_email or "").strip()
+        # Preserve existing callers while making new requests explicit.
+        self.operation = self.operation or ("delivery" if self.recipient_email is not None else "connection")
+        if self.operation == "connection" and self.recipient_email is not None:
+            raise ValueError("Connection checks must not include a recipient.")
+        if self.operation == "delivery" and not re.fullmatch(r"[^\s@<>;,]+@[^\s@<>;,]+\.[^\s@<>;,]+", recipient):
+            raise ValueError("Enter one valid recipient email address to send a test email.")
+        self.recipient_email = recipient or None
+        return self
 
 
 class SMTPTestResponse(BaseModel):

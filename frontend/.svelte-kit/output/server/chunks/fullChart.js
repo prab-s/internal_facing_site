@@ -1078,7 +1078,10 @@ function buildRpmSeries(rpmLines, rpmPoints, chartTheme, includeDragHandles, per
 		const rawLineData = pointsAtRpm.map((point) => [point.value[0], point.value[1]]).sort((a, b) => a[0] - b[0]);
 		const displayLineData = hasMultiplePoints ? buildSmoothedCurveSamples(rawLineData) : rawLineData;
 		rpmCurveEntries.push([rpm, displayLineData]);
+		const curveId = `rpm-curve-${idx}`;
 		series.push({
+			id: curveId,
+			triggerEvent: "line",
 			name: formatGraphLineValue(rpm, graphConfig, rpmLine),
 			type: "line",
 			smooth: false,
@@ -1113,12 +1116,13 @@ function buildRpmSeries(rpmLines, rpmPoints, chartTheme, includeDragHandles, per
 				const labelText = formatGraphLineValue(rpm, graphConfig, rpmLine);
 				series.push({
 					name: `${labelText} label`,
+					id: `${curveId}-label`,
 					type: "custom",
 					coordinateSystem: "cartesian2d",
 					silent: true,
 					tooltip: { show: false },
 					showInLegend: false,
-					emphasis: { disabled: true },
+					emphasis: { focus: "none" },
 					data: [{ value: [0] }],
 					renderItem(params, api) {
 						const linePixels = displayLineData.map(([x, y]) => api.coord([x, y]));
@@ -1166,6 +1170,7 @@ function buildRpmSeries(rpmLines, rpmPoints, chartTheme, includeDragHandles, per
 				const leaderStrokeWidth = Math.max(2.25, 2.4 * resolvedLabelTextScale);
 				series.push({
 					name: `${formatGraphLineValue(rpm, graphConfig, rpmLine)} label`,
+					id: `${curveId}-label`,
 					type: "custom",
 					coordinateSystem: "cartesian2d",
 					silent: true,
@@ -1227,12 +1232,13 @@ function buildRpmSeries(rpmLines, rpmPoints, chartTheme, includeDragHandles, per
 				const labelPoint = labelAnchorData[labelAnchorData.length - 1] ?? reversedLineData[0] ?? [0, 0];
 				series.push({
 					name: `${formatGraphLineValue(rpm, graphConfig, rpmLine)} label`,
+					id: `${curveId}-label`,
 					type: "custom",
 					coordinateSystem: "cartesian2d",
 					silent: true,
 					tooltip: { show: false },
 					showInLegend: false,
-					emphasis: { disabled: true },
+					emphasis: { focus: "none" },
 					data: [{ value: labelPoint }],
 					renderItem(params, api) {
 						const anchorX = api.value(0);

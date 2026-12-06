@@ -31,6 +31,7 @@ RICH_TEXT_ATTRIBUTES = {
     # controls.  Keeping them avoids losing formatting during sanitization.
     "font": ["color", "face"],
     "span": ["class"],
+    **{tag: ["data-text-style"] for tag in ("p", "div", "h1", "h2", "h3", "h4", "li", "blockquote")},
     "*": ["style"],
 }
 RICH_TEXT_PROTOCOLS = {"http", "https", "mailto"}
@@ -41,6 +42,8 @@ RICH_TEXT_CSS_PROPERTIES = {
     "font-size",
     "font-style",
     "font-weight",
+    "line-height",
+    "letter-spacing",
     "margin-left",
     "text-align",
     "text-decoration",

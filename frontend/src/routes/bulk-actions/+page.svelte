@@ -6,9 +6,12 @@
     getTemplates,
     applyBulkAction,
     runBulkWorkbookImport,
+    resumeBulkWorkbookImport,
+    retryBulkWorkbookFinalization,
     uploadBulkProductImages,
     uploadBulkSeriesImages
   } from '#lib/api.js';
+  import JobProgressPanel from '#lib/JobProgressPanel.svelte';
   import { auth } from '#lib/auth.js';
   import { afterNavigate } from '$app/navigation';
   import { onDestroy, onMount } from 'svelte';
@@ -23,6 +26,12 @@
   let workbookKeySet = new Set();
   let workbookDragActive = false;
   let workbookBusy = false;
+  let workbookJob = null;
+  let workbookConnectionMessage = '';
+  let restoredWorkbookUser = '';
+  let workbookRetrySheetNames = null;
+  $: workbookJobRunning = ['queued', 'running'].includes(workbookJob?.status);
+  let destroyed = false;
   let workbookError = '';
   let workbookReport = null;
   let workbookMappings = [];
@@ -32,11 +41,9 @@
   let permissibleUseMode = 'both';
   let generateMissingPermissibleUseFromLower = false;
 
-  $: bulkBothModeDisabled = Boolean(
-    workbookReport?.sheet_normalizations?.some(
-      (item) => item.include_in_import !== false &&
-        (!item.has_efficiency_upper || !item.has_efficiency_lower)
-    )
+  $: bulkBothModeDisabled = workbookMappings.some(
+    (item) => item.include_in_import && item.normalization &&
+      (!item.normalization.has_efficiency_upper || !item.normalization.has_efficiency_lower)
   );
   let productTypes = [];
   let selectedProductTypeKey = DEFAULT_PRODUCT_TYPE_KEY;
@@ -200,6 +207,7 @@
   }
 
   function handleWorkbookInput(event) {
+    workbookRetrySheetNames = null;
     const result = addFiles(event.currentTarget.files, workbookFiles, workbookKeySet);
     workbookFiles = result.selectedFiles;
     workbookKeySet = result.selectedKeySet;
@@ -211,6 +219,7 @@
   }
 
   function handleWorkbookDrop(event) {
+    workbookRetrySheetNames = null;
     workbookDragActive = false;
     const result = addFiles(event.dataTransfer?.files, workbookFiles, workbookKeySet);
     workbookFiles = result.selectedFiles;
@@ -222,6 +231,7 @@
   }
 
   function removeWorkbookFile(index) {
+    workbookRetrySheetNames = null;
     const nextFiles = [...workbookFiles];
     nextFiles.splice(index, 1);
     workbookFiles = nextFiles;
@@ -229,6 +239,7 @@
   }
 
   function clearWorkbookFiles() {
+    workbookRetrySheetNames = null;
     workbookFiles = [];
     workbookKeySet = new Set();
     workbookReport = null;
@@ -383,6 +394,9 @@
       permissible_use_mode: permissibleUseMode,
       generate_missing_permissible_use_from_lower: generateMissingPermissibleUseFromLower
     };
+    if (workbookRetrySheetNames) {
+      defaults.only_sheet_names = workbookMappings.filter((item) => item.include_in_import).map((item) => item.sheet_name);
+    }
     if (defaultSeries) {
       defaults.series_id = Number(defaultSeries.id);
       defaults.series_name = defaultSeries.name;
@@ -417,11 +431,66 @@
     workbookMappings = nextMappings;
   }
 
+  function workbookTrackingOptions() {
+    const username = $auth.username;
+    return {
+      onUpdate: (job) => {
+        if (destroyed || !$auth.authenticated || $auth.username !== username) return;
+        workbookJob = job;
+        try {
+          localStorage.setItem(`bulk-workbook-job:${username}`, job.id);
+        } catch { /* Status still works when browser storage is unavailable. */ }
+      },
+      onConnectionIssue: (message) => { workbookConnectionMessage = message; },
+      isCancelled: () => destroyed || !$auth.authenticated || $auth.username !== username
+    };
+  }
+
+  async function resumeWorkbookStatus(jobId = workbookJob?.id) {
+    if (!jobId || workbookBusy) return;
+    workbookBusy = true;
+    workbookError = '';
+    workbookConnectionMessage = 'Checking the existing workbook job…';
+    try {
+      const report = await resumeBulkWorkbookImport(jobId, workbookTrackingOptions());
+      workbookReport = report;
+      if (workbookFiles.length) mergeWorkbookMappings(report);
+    } catch (err) {
+      workbookJob = err?.job || workbookJob;
+      if (!destroyed) workbookError = err?.message || 'Could not reconnect. You can check status again without restarting the import.';
+    } finally {
+      workbookConnectionMessage = '';
+      workbookBusy = false;
+    }
+  }
+
+  async function retryWorkbookGraphs() {
+    if (!workbookReport?.report_id || workbookBusy) return;
+    workbookBusy = true;
+    workbookError = '';
+    try {
+      workbookReport = await retryBulkWorkbookFinalization(workbookReport.report_id, workbookTrackingOptions());
+    } catch (err) {
+      workbookJob = err?.job || workbookJob;
+      workbookError = err?.message || 'Could not update the graphs. Saved product data is retained.';
+    } finally {
+      workbookBusy = false;
+    }
+  }
+
+  function selectFailedWorkbookSheets() {
+    const failures = new Set((workbookReport?.sheet_normalizations || []).filter((sheet) => sheet.error).map((sheet) => sheet.sheet_name));
+    workbookRetrySheetNames = [...failures];
+    workbookMappings = workbookMappings.map((mapping) => ({ ...mapping, include_in_import: failures.has(mapping.sheet_name) }));
+    showSuccess('Only failed sheets are selected. Review the mappings, then run the import again.');
+  }
+
   async function analyseWorkbookData() {
     const report = await runBulkWorkbookImport(workbookFiles, {
       dryRun: true,
       downsampleImportedCurves,
       downsamplePointCount,
+      ...workbookTrackingOptions(),
       manifestJson: buildWorkbookManifestJson()
     });
     workbookReport = report;
@@ -500,7 +569,7 @@
   }
 
   async function analyseWorkbook() {
-    if (!workbookFiles.length || workbookBusy) return;
+    if (!workbookFiles.length || workbookBusy || workbookJobRunning) return;
     workbookBusy = true;
     resetWorkbookMessages();
     workbookReport = null;
@@ -514,11 +583,15 @@
   }
 
   async function runWorkbookImport(dryRun) {
-    if (!workbookFiles.length || workbookBusy) return;
+    if (!workbookFiles.length || workbookBusy || workbookJobRunning) return;
     workbookBusy = true;
     resetWorkbookMessages();
     workbookReport = null;
     try {
+      if (dryRun) {
+        await analyseWorkbookData();
+        return;
+      }
       if (!dryRun) {
         const seriesValidationError = validateWorkbookSeriesNames();
         if (seriesValidationError) throw new Error(seriesValidationError);
@@ -529,15 +602,20 @@
           throw new Error('Please analyse the workbook before importing so the sheet mappings can be reviewed.');
         }
       }
+      if (permissibleUseMode === 'both' && workbookMappings.some((item) => item.include_in_import && item.normalization && (!item.normalization.has_efficiency_upper || !item.normalization.has_efficiency_lower))) {
+        throw new Error('Choose a shading mode supported by every included sheet, or exclude the sheets missing an efficiency line.');
+      }
       const report = await runBulkWorkbookImport(workbookFiles, {
         dryRun,
         downsampleImportedCurves,
         downsamplePointCount,
+        ...workbookTrackingOptions(),
         manifestJson: buildWorkbookManifestJson()
       });
       workbookReport = report;
-      showSuccess(dryRun ? 'Dry run completed.' : 'Import completed.');
+      showSuccess(report.errors?.length || report.finalization_failures?.length ? 'Workbook processing finished with errors. Review the report below.' : (dryRun ? 'Dry run completed.' : 'Import completed.'));
     } catch (err) {
+      workbookJob = err?.job || workbookJob;
       workbookError = err?.message || 'Workbook import failed.';
     } finally {
       workbookBusy = false;
@@ -576,6 +654,9 @@
     const unsubscribe = auth.subscribe((state) => {
       if (!state.ready) return;
       if (!state.authenticated) {
+        restoredWorkbookUser = '';
+        workbookJob = null;
+        workbookReport = null;
         productTypes = [];
         selectedProductTypeKey = DEFAULT_PRODUCT_TYPE_KEY;
         selectedWorkbookSeriesId = '';
@@ -588,6 +669,13 @@
         imageTargetId = '';
         return;
       }
+      if (restoredWorkbookUser !== state.username) {
+        restoredWorkbookUser = state.username;
+        try {
+          const jobId = localStorage.getItem(`bulk-workbook-job:${state.username}`);
+          if (/^[0-9a-f]{32}$/.test(jobId || '')) void resumeWorkbookStatus(jobId);
+        } catch { /* Browser storage is optional. */ }
+      }
       void refreshProductTypes();
       void refreshTemplates();
       void refreshTargetLists().catch((err) => {
@@ -599,6 +687,7 @@
   });
 
   onDestroy(() => {
+    destroyed = true;
     if (successDismissTimeout) {
       clearTimeout(successDismissTimeout);
     }
@@ -883,13 +972,22 @@
           </div>
 
           <div class="d-flex flex-wrap gap-2 mt-3">
-            <button class="btn btn-outline-secondary" type="button" on:click={() => runWorkbookImport(true)} disabled={workbookBusy || workbookFiles.length === 0}>
+            <button class="btn btn-outline-secondary" type="button" on:click={() => runWorkbookImport(true)} disabled={workbookBusy || workbookJobRunning || workbookFiles.length === 0}>
               {workbookBusy ? 'Working...' : 'Analyse Workbook'}
             </button>
-            <button class="btn btn-primary" type="button" on:click={() => runWorkbookImport(false)} disabled={workbookBusy || workbookFiles.length === 0}>
+            <button class="btn btn-primary" type="button" on:click={() => runWorkbookImport(false)} disabled={workbookBusy || workbookJobRunning || workbookFiles.length === 0}>
               {workbookBusy ? 'Working...' : 'Run Import'}
             </button>
           </div>
+
+          <p class="small text-body-secondary mt-3 mb-0">Imports save sheets independently, then update the product and series graph images. The report lets you retry failed sheets or graph/image updates separately.</p>
+          <JobProgressPanel job={workbookJob} label="Workbook processing" />
+          {#if workbookConnectionMessage}
+            <p class="small text-body-secondary mt-2" role="status">{workbookConnectionMessage}</p>
+          {/if}
+          {#if workbookJob && !workbookBusy}
+            <button class="btn btn-outline-secondary btn-sm mt-2" type="button" on:click={() => resumeWorkbookStatus()}>Check existing job / reload report</button>
+          {/if}
 
           {#if workbookError}
             <div class="alert alert-danger mt-2 mb-0">{workbookError}</div>
@@ -905,9 +1003,25 @@
                 <h2 class="h5 mb-1">{workbookReport.dry_run ? 'Analysis Summary' : 'Import Summary'}</h2>
                 <p class="text-body-secondary mb-0">Workbook sheets detected from the uploaded files.</p>
               </div>
-              <span class="badge text-bg-primary">{workbookReport.dry_run ? 'Dry Run' : 'Imported'}</span>
+              <span class="badge text-bg-primary">{workbookReport.dry_run ? 'Dry Run' : (workbookReport.errors?.length || workbookReport.finalization_failures?.length ? 'Finished with issues' : 'Imported')}</span>
             </div>
 
+            {#if workbookReport.finalization_failures?.length}
+              <div class="alert alert-warning" role="alert">
+                <p>Product data has been saved. {workbookReport.finalization_failures.length} graph/image update(s) need attention.</p>
+                <ul>
+                  {#each workbookReport.finalization_failures as failure}
+                    <li>{failure.kind} {failure.id}: {failure.error}</li>
+                  {/each}
+                </ul>
+                <button class="btn btn-outline-primary" type="button" disabled={workbookBusy || workbookJobRunning} on:click={retryWorkbookGraphs}>Retry failed graph/image updates</button>
+                <p class="small mb-0 mt-2">This retries the updates without importing or changing product data again.</p>
+              </div>
+            {/if}
+            {#if !workbookReport.dry_run && workbookReport.sheet_normalizations?.some((sheet) => sheet.error)}
+              <button class="btn btn-outline-secondary mb-3" type="button" disabled={workbookBusy || workbookJobRunning || !workbookFiles.length} on:click={selectFailedWorkbookSheets}>Select failed sheets for retry</button>
+              {#if !workbookFiles.length}<p class="small text-body-secondary">Re-select the original workbook files, then use “Check existing job / reload report” to restore the failed-sheet controls.</p>{/if}
+            {/if}
             <div class="row g-3">
               <div class="col-12 col-xl-5">
                 <div class="section-card h-100">

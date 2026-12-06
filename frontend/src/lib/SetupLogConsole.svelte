@@ -24,21 +24,21 @@
 
     const nextLines = pendingLines;
     pendingLines = [];
-    lines.push(...nextLines);
-    if (lines.length > MAX_LINES) {
-      lines = lines.slice(-MAX_LINES);
-    } else {
-      lines = lines;
-    }
+    const ids = new Set(nextLines.map((line) => line.id));
+    lines = [...lines.filter((line) => !ids.has(line.id)), ...nextLines].slice(-MAX_LINES);
     if (stickToBottom) {
       void tick().then(() => {
-        scrollToBottom();
+        if (stickToBottom) scrollToBottom();
       });
     }
   }
 
   function appendLine(entry) {
-    pendingLines.push(entry);
+    const line = { ...entry, user: logUser(entry) };
+    const existing = pendingLines.findIndex((item) => item.id === line.id);
+    if (existing >= 0) pendingLines[existing] = line;
+    else pendingLines.push(line);
+    if (pendingLines.length > MAX_LINES) pendingLines.shift();
     if (flushFrame !== null) return;
     flushFrame = window.requestAnimationFrame(flushPendingLines);
   }
@@ -75,7 +75,13 @@
     stream = new EventSource(getSetupLogsStreamUrl());
 
     stream.addEventListener('log', (event) => {
-      const payload = JSON.parse(event.data);
+      let payload;
+      try {
+        payload = JSON.parse(event.data);
+        if (!Number.isInteger(payload?.id) || typeof payload.message !== 'string') return;
+      } catch {
+        return;
+      }
       streamStatus = 'live';
       streamError = '';
       appendLine(payload);
@@ -101,6 +107,7 @@
       window.cancelAnimationFrame(flushFrame);
       flushFrame = null;
     }
+    pendingLines = [];
     if (stream) {
       stream.close();
       stream = null;
@@ -142,8 +149,8 @@
           <span class={`terminal-level ${levelClass(line.level)}`}>[{line.level}]</span>
           <span class="terminal-timestamp">{line.timestamp}</span>
           <span class="terminal-message">
-            {#if logUser(line)}
-              <span class="terminal-user">User: {logUser(line)} · </span>
+            {#if line.user}
+              <span class="terminal-user">User: {line.user} · </span>
             {/if}
             {line.message}
           </span>

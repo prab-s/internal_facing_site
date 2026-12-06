@@ -1,0 +1,9 @@
+/* Shared by every internal rich-text editor, public pages and CMS preview.
+   Preset font metrics are saved inline; these rules supply block rhythm. */
+[data-text-style]:is(h1, h2, h3, h4, p, div, li, blockquote) {
+  margin-top: 0;
+  margin-bottom: 0.75rem;
+}
+[data-text-style]:is(h1, h2, h3, h4, p, div, li, blockquote):last-child {
+  margin-bottom: 0;
+}

@@ -1,4 +1,4 @@
-import { b as getPublicSeries } from "../../../../chunks/api.js";
+import { y as getPublicSeries } from "../../../../chunks/api.js";
 import { error } from "@sveltejs/kit";
 // src/routes/series/[series]/+page.js
 async function load({ fetch, params }) {

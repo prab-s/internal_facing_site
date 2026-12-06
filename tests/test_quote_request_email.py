@@ -1,6 +1,6 @@
 from types import SimpleNamespace
 
-from backend.main import _quote_request_acknowledgement_body, _send_quote_request_acknowledgement, _quote_request_body
+from backend.main import _quote_request_acknowledgement_body, _send_quote_request_acknowledgement, _quote_request_body, _quote_request_email_html
 from backend.email import SMTPConfig
 
 
@@ -28,6 +28,8 @@ def test_quote_request_email_includes_captured_performance_targets():
         short_notes="",
         details="",
         context_json={
+            "series": {"name": "100 & 200 series"},
+            "product": {"model": "VT <1200>"},
             "enquiry_workflow": {
                 "performance_target": {"airflow": "1200", "pressure": "350"},
             }
@@ -39,6 +41,14 @@ def test_quote_request_email_includes_captured_performance_targets():
     assert "Captured performance targets:" in body
     assert "Airflow target: 1200" in body
     assert "Pressure target: 350" in body
+    for text_body in (body, _quote_request_acknowledgement_body(record)):
+        assert "Series: 100 & 200 series" in text_body
+        assert "Model: VT <1200>" in text_body
+    for acknowledgement in (False, True):
+        html_body = _quote_request_email_html(record, acknowledgement=acknowledgement)
+        assert "100 &amp; 200 series" in html_body
+        assert "VT &lt;1200&gt;" in html_body
+        assert html_body.index(">Series<") < html_body.index(">Model<") < html_body.index(">1200<")
 
 
 def test_customer_acknowledgement_contains_submitted_enquiry_without_internal_metadata(monkeypatch):
@@ -60,6 +70,8 @@ def test_customer_acknowledgement_contains_submitted_enquiry_without_internal_me
         verification_status="passed",
     )
     body = _quote_request_acknowledgement_body(record)
+    assert "Series:" not in body
+    assert "Model:" not in body
     assert "Here is a copy of what you sent:" in body
     assert "Tailored product" in body
     assert "For a workshop retrofit." in body

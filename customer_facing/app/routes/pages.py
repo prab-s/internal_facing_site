@@ -95,7 +95,9 @@ async def common_context():
         site_navigation = await api.site_navigation()
     except Exception:
         site_navigation = []
-    return {"product_types": product_types, "enquiry_cms": {}, "site_navigation": site_navigation}
+    from app.enquiry_wording import DEFAULTS
+    return {"product_types": product_types, "enquiry_cms": dict(DEFAULTS),
+            "site_navigation": site_navigation}
 
 
 def quote_request_context(
@@ -752,7 +754,7 @@ async def render_cms_page(request: Request, page_slug: str):
     cms = await site_page_context(page_slug)
     # CMS pages may be entirely section-layout driven, with no separate
     # content object. A published layout is sufficient to render the page.
-    if (not cms.get("content") and not cms.get("layout")) or cms.get("content_type") == "modal":
+    if (not cms.get("content") and cms.get("layout") is None) or cms.get("content_type") == "modal":
         raise HTTPException(status_code=404)
     context = await common_context()
     # Keep previously published pages available until their CMS replacement is published.

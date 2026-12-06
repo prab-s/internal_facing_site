@@ -1,7 +1,7 @@
 import { _ as escape_html, h as attr, n as attr_style, r as bind_props, t as attr_class } from "./server2.js";
 import { i as fallback } from "./utils.js";
 import { n as onDestroy } from "./index-server.js";
-import { u as getMaintenanceJob } from "./api.js";
+import { l as getMaintenanceJob } from "./api.js";
 // src/lib/maintenanceJobs.js
 function delay(ms) {
 	return new Promise((resolve) => {

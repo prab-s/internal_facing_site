@@ -87,3 +87,16 @@ def test_product_type_labels_are_pluralised_for_object_page_hierarchy():
     assert plural_product_type_label("Fan") == "Fans"
     assert plural_product_type_label("Speed Controller") == "Speed Controllers"
     assert plural_product_type_label("Accessories") == "Accessories"
+
+
+def test_retired_cms_events_are_inert_and_not_rendered():
+    from jinja2 import Environment, FileSystemLoader, select_autoescape
+    from pathlib import Path
+    env = Environment(loader=FileSystemLoader(Path(__file__).parents[1] / "customer_facing/app/templates"), autoescape=select_autoescape())
+    render = env.get_template("partials/cms_action.html").module.render_action
+    for target in ("open-enquiry", "custom-event"):
+        assert _validate_action({"type": "event", "target": target}) == {"type": "none"}
+        assert not str(render({"type": "event", "target": target}, "Click")).strip()
+    rendered = str(render({"type": "modal", "target": "quoteRequestModal", "defaultType": "tailored"}, "Enquire"))
+    assert 'data-bs-target="#quoteRequestModal"' in rendered
+    assert 'data-quote-request-default-type="tailored"' in rendered

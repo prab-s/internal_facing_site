@@ -316,6 +316,16 @@ export async function publishCmsPage(slug) {
   return r.json();
 }
 
+export async function previewCmsPage(layout) {
+  const r = await apiFetch('/cms/preview', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ layout }) });
+  return r.json();
+}
+
+export async function unpublishCmsPage(slug) {
+  const r = await apiFetch(`/cms/pages/${encodeURIComponent(slug)}/unpublish`, { method: 'POST' });
+  return r.json();
+}
+
 export async function deleteCmsPage(slug) {
   if (slug === 'enquiries-modal') {
     throw new Error('The Enquiries modal is protected and cannot be deleted.');
@@ -1090,7 +1100,10 @@ export async function runBulkWorkbookImport(
     downsampleImportedCurves = false,
     autoScaleOverlays = false,
     downsamplePointCount = 5,
-    manifestJson = null
+    manifestJson = null,
+    onUpdate = null,
+    onConnectionIssue = null,
+    isCancelled = () => false
   } = {}
 ) {
   const sp = new URLSearchParams();
@@ -1106,12 +1119,82 @@ export async function runBulkWorkbookImport(
     const relativeName = file?.webkitRelativePath || file?.name || 'upload.bin';
     formData.append('files', file, relativeName);
   }
-  const r = await apiFetch(`/bulk-import${sp.toString() ? `?${sp.toString()}` : ''}`, {
+  const r = await apiFetch(`/bulk-import/jobs${sp.toString() ? `?${sp.toString()}` : ''}`, {
     method: 'POST',
     body: formData
   });
-  return r.json();
+  return trackBulkWorkbookJob(await r.json(), { onUpdate, isCancelled, onConnectionIssue });
 }
+
+export async function resumeBulkWorkbookImport(jobId, options = {}) {
+  if (!/^[0-9a-f]{32}$/.test(String(jobId))) throw new Error('Invalid workbook job ID.');
+  return trackBulkWorkbookJob({ id: jobId, status: 'queued' }, { ...options, refreshFirst: true });
+}
+
+export async function retryBulkWorkbookFinalization(reportId, options = {}) {
+  if (!/^[0-9a-f]{32}$/.test(String(reportId))) throw new Error('Invalid workbook report ID.');
+  const response = await apiFetch(`/bulk-import/reports/${reportId}/retry-finalization`, { method: 'POST' });
+  return trackBulkWorkbookJob(await response.json(), options);
+}
+
+async function trackBulkWorkbookJob(initialJob, {
+  onUpdate = null, isCancelled = () => false, onConnectionIssue = null,
+  pollIntervalMs = 1200, refreshFirst = false
+} = {}) {
+  let job = initialJob;
+  const pause = () => new Promise((resolve) => setTimeout(resolve, pollIntervalMs));
+  const checkActive = () => {
+    if (isCancelled()) throw new Error('Workbook status tracking stopped. The server job continues.');
+  };
+  // Only repeat reads. Never automatically repeat an import or a retry POST.
+  const readWithRetry = async (read) => {
+    for (let attempt = 0; ; attempt += 1) {
+      checkActive();
+      try {
+        const result = await read();
+        checkActive();
+        onConnectionIssue?.('');
+        return result;
+      } catch (error) {
+        if (error.status && error.status < 500 && error.status !== 429) throw error;
+        onConnectionIssue?.('Connection interrupted. Reconnecting to the existing job…');
+        if (attempt >= 2) throw error;
+        await pause();
+      }
+    }
+  };
+  try {
+    if (refreshFirst) job = await readWithRetry(() => getMaintenanceJob(job.id));
+    checkActive();
+    onUpdate?.(job);
+    while (['queued', 'running'].includes(job.status)) {
+      await pause();
+      checkActive();
+      job = await readWithRetry(() => getMaintenanceJob(job.id));
+      onUpdate?.(job);
+    }
+    if (job.status !== 'completed') {
+      throw new Error(job.error || `Workbook job ${job.status}. Previously saved sheets are retained. Analyse the workbook before retrying data imports.`);
+    }
+    const reportPath = String(job.result_download_url || '');
+    if (!/^\/api\/bulk-import\/reports\/[0-9a-f]{32}$/.test(reportPath)) {
+      throw new Error('The workbook job completed without a report.');
+    }
+    const report = await readWithRetry(async () => {
+      const response = await apiFetch(reportPath.slice(4));
+      return response.json();
+    });
+    return { ...report, report_id: reportPath.split('/').pop() };
+  } catch (error) {
+    if (error.status === 404 && ['queued', 'running'].includes(job.status)) {
+      job = { ...job, status: 'missing' };
+      onUpdate?.(job);
+    }
+    error.job = job;
+    throw error;
+  }
+}
+
 
 export async function parseGraphDataUpload(file) {
   const formData = new FormData();
@@ -1254,3 +1337,15 @@ export async function updateUserPassword(userId, password) {
   });
   return r.json();
 }
+
+export const getSeriesImageChoices = (id) => apiFetch(`/series/${id}/primary-image-choices`).then((response) => response.json());
+export const scanImageCleanup = (seriesId = '', productTypeKey = '') => {
+  const params = new URLSearchParams();
+  if (seriesId) params.set('series_id', seriesId);
+  if (productTypeKey) params.set('product_type_key', productTypeKey);
+  return apiFetch(`/maintenance/image-cleanup?${params}`).then((response) => response.json());
+};
+export const deleteCleanupImages = (items, seriesId = '', productTypeKey = '') => apiFetch('/maintenance/image-cleanup', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ items, series_id: seriesId || null, product_type_key: productTypeKey || null }) }).then((response) => response.json());
+
+export const previewSeriesFallbacks = (id) => apiFetch(`/maintenance/series-fallbacks/${id}`).then((response) => response.json());
+export const releaseSeriesFallbacks = (id, image_ids) => apiFetch(`/maintenance/release-series-fallbacks/${id}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ image_ids }) }).then((response) => response.json());

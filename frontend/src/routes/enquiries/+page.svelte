@@ -84,12 +84,8 @@
 
   $: records = Array.isArray(data.quoteRequests) ? data.quoteRequests : [];
   $: filteredRecords = filterRecords(records);
-  $: totals = {
-    all: records.length,
-    sent: records.filter((record) => record.email_status === 'sent').length,
-    failed: records.filter((record) => record.email_status === 'failed').length,
-    verified: records.filter((record) => record.verification_status === 'passed').length
-  };
+  $: failedRecords = records.filter((record) => record.email_status === 'failed' || record.acknowledgement_email_status === 'failed');
+
 
   async function changeStatus(record, nextStatus) {
     saveError = '';
@@ -135,49 +131,14 @@
   title="Enquiries"
   description="Review enquiry requests captured from the public site, including verification and email delivery status."
 >
-  <div class="row g-3 mb-4">
-    <div class="col-12 col-md-3">
-      <div class="card shadow-sm h-100">
-        <div class="card-body">
-          <div class="small text-body-secondary text-uppercase fw-semibold mb-1">Total</div>
-          <div class="h3 mb-0">{totals.all}</div>
-        </div>
-      </div>
-    </div>
-    <div class="col-12 col-md-3">
-      <div class="card shadow-sm h-100">
-        <div class="card-body">
-          <div class="small text-body-secondary text-uppercase fw-semibold mb-1">Email sent</div>
-          <div class="h3 mb-0">{totals.sent}</div>
-        </div>
-      </div>
-    </div>
-    <div class="col-12 col-md-3">
-      <div class="card shadow-sm h-100">
-        <div class="card-body">
-          <div class="small text-body-secondary text-uppercase fw-semibold mb-1">Email failed</div>
-          <div class="h3 mb-0">{totals.failed}</div>
-        </div>
-      </div>
-    </div>
-    <div class="col-12 col-md-3">
-      <div class="card shadow-sm h-100">
-        <div class="card-body">
-          <div class="small text-body-secondary text-uppercase fw-semibold mb-1">Verified</div>
-          <div class="h3 mb-0">{totals.verified}</div>
-        </div>
-      </div>
-    </div>
-  </div>
-
   <div class="card shadow-sm mb-4">
     <div class="card-body">
-      <div class="row g-3 align-items-end">
-        <div class="col-md-6">
+      <div class="enquiries-toolbar">
+        <div>
           <label class="form-label" for="quote-request-search">Search</label>
           <input id="quote-request-search" class="form-control" type="search" bind:value={searchQuery} placeholder="Name, email, product, page, note..." />
         </div>
-        <div class="col-md-3">
+        <div>
           <label class="form-label" for="quote-request-status">Workflow status</label>
           <select id="quote-request-status" class="form-select" bind:value={statusFilter}>
             <option value="all">All statuses</option>
@@ -186,7 +147,7 @@
             <option value="closed">Closed</option>
           </select>
         </div>
-        <div class="col-md-3">
+        <div>
           <label class="form-label" for="quote-request-type">Request path</label>
           <select id="quote-request-type" class="form-select" bind:value={requestTypeFilter}>
             <option value="all">All request types</option>
@@ -199,6 +160,22 @@
     </div>
   </div>
 
+  {#if failedRecords.length}
+    <details class="alert alert-danger" open>
+      <summary class="fw-semibold">Email failures — {failedRecords.length} {failedRecords.length === 1 ? 'enquiry' : 'enquiries'}</summary>
+      <ul class="mb-0 mt-2">
+        {#each failedRecords as record}
+          <li class="mb-2">
+            <a href={`#enquiry-${record.id}`} on:click={() => { searchQuery = ''; statusFilter = 'all'; requestTypeFilter = 'all'; }}>{record.name || record.email}</a>
+            <span> · {record.email} · Received {formatDate(record.created_at)}</span>
+            {#if record.email_status === 'failed'}<div>Team notification failed: {record.email_error || 'No error details available.'}</div>{/if}
+            {#if record.acknowledgement_email_status === 'failed'}<div>Customer acknowledgement failed: {record.acknowledgement_email_error || 'No error details available.'}</div>{/if}
+          </li>
+        {/each}
+      </ul>
+    </details>
+  {/if}
+
   {#if saveError}
     <div class="alert alert-danger">{saveError}</div>
   {/if}
@@ -210,7 +187,7 @@
     </div>
     {#if filteredRecords.length}
       {#each filteredRecords as record}
-        <article class="card shadow-sm enquiry-card mb-3">
+        <article id={`enquiry-${record.id}`} class="card shadow-sm enquiry-card mb-3">
           <div class="card-body p-4">
             <div class="d-flex flex-wrap gap-2 justify-content-between align-items-start mb-3">
               <div>
@@ -227,9 +204,23 @@
             </div>
             <div class="enquiry-card__grid">
               <section><div class="enquiry-card__label">Contact</div><a href={`mailto:${record.email}`}>{record.email}</a>{#if record.phone}<div>{record.phone}</div>{/if}</section>
-              <section><div class="enquiry-card__label">Catalogue context</div><div class="fw-semibold">{record.page_card_title || record.page_title || 'Unknown page'}</div>{#if record.context_json?.product?.model}<div class="small text-body-secondary">Product: {record.context_json.product.model}</div>{/if}{#if record.context_json?.series?.name}<div class="small text-body-secondary">Series: {record.context_json.series.name}</div>{/if}</section>
+              <section>
+                <div class="enquiry-card__label">Catalogue context</div>
+                <dl class="enquiry-card__catalogue mb-0">
+                  <dt>Product type</dt><dd>{record.context_json?.product_type?.label || record.context_json?.product_type?.name || '—'}</dd>
+                  <dt>Series</dt><dd>{record.context_json?.series?.name || '—'}</dd>
+                  <dt>Product</dt><dd>{record.context_json?.product?.model || record.context_json?.product?.name || '—'}</dd>
+                </dl>
+              </section>
               <section><div class="enquiry-card__label">Delivery</div><div>Team email <span class={`badge ${record.email_status === 'sent' ? 'text-bg-success' : record.email_status === 'failed' ? 'text-bg-danger' : 'text-bg-secondary'}`}>{record.email_status}</span></div><div class="mt-1">Customer copy <span class={`badge ${record.acknowledgement_email_status === 'sent' ? 'text-bg-success' : record.acknowledgement_email_status === 'failed' ? 'text-bg-danger' : 'text-bg-secondary'}`}>{record.acknowledgement_email_status || 'not sent'}</span></div></section>
             </div>
+            {#if record.email_status === 'failed' || record.acknowledgement_email_status === 'failed'}
+              <div class="alert alert-danger mt-3 mb-0">
+                {#if record.email_status === 'failed'}<div><strong>Team notification failed:</strong> {record.email_error || 'No error details available.'}</div>{/if}
+                {#if record.acknowledgement_email_status === 'failed'}<div><strong>Customer acknowledgement failed:</strong> {record.acknowledgement_email_error || 'No error details available.'}</div>{/if}
+                {#if record.acknowledgement_email_status === 'skipped'}<div>Customer acknowledgement was not sent because the team notification failed.</div>{/if}
+              </div>
+            {/if}
             <details class="mt-3"><summary>View enquiry details</summary><div class="enquiry-card__details mt-3"><div><strong>Selected stream:</strong> {getRequestPathMeta(record.request_type).label}</div><div><strong>Selected attributes:</strong> {(record.attributes || []).join(', ') || 'None'}</div>{#if record.context_json?.enquiry_workflow?.performance_target?.airflow != null}<div>Airflow target: {record.context_json.enquiry_workflow.performance_target.airflow}</div>{/if}{#if record.context_json?.enquiry_workflow?.performance_target?.pressure != null}<div>Pressure target: {record.context_json.enquiry_workflow.performance_target.pressure}</div>{/if}{#each Object.values(record.context_json?.tailored_requirements || {}) as requirement}<div>{requirement.label}: {requirement.value}</div>{/each}{#each Object.entries(record.context_json?.help_me_choose || {}) as [key, value]}<div>{helperDetailLabel(key)}: {value}</div>{/each}{#if record.graph_image_url}<figure class="enquiry-card__graph"><figcaption class="enquiry-card__label">Submitted performance graph</figcaption><img src={record.graph_image_url} alt="Submitted performance graph with selected duty point" /></figure>{/if}<div class="enquiry-card__notes"><strong>Additional notes</strong><div style="white-space:pre-wrap">{record.short_notes || record.details || 'No notes provided'}</div></div></div></details>
             <div class="d-flex justify-content-between align-items-center mt-3 pt-3 border-top"><span class={`badge ${record.verification_status === 'passed' ? 'text-bg-success' : 'text-bg-secondary'}`}>Verification: {record.verification_status}</span><button class="btn btn-outline-danger btn-sm" type="button" on:click={() => removeRecord(record)} disabled={deletingId === record.id}>{deletingId === record.id ? 'Deleting...' : 'Delete'}</button></div>
           </div>
@@ -242,7 +233,16 @@
 </ManagePageShell>
 
 <style>
+  .enquiries-toolbar { display: grid; grid-template-columns: minmax(10rem, 2fr) minmax(8rem, 1fr) minmax(10rem, 1fr); gap: 1rem; align-items: end; }
+  .enquiry-card { scroll-margin-top: 1rem; }
+  .enquiry-card:target { outline: 2px solid var(--bs-primary); }
+  .alert { overflow-wrap: anywhere; }
+  @media (max-width: 575px) { .enquiries-toolbar { grid-template-columns: 1fr; } }
+
   .enquiry-card__grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1.5rem; }
+  .enquiry-card__catalogue { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: .35rem 1rem; font-size: .875rem; }
+  .enquiry-card__catalogue dt { color: var(--bs-secondary-color); font-weight: 400; }
+  .enquiry-card__catalogue dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
   .enquiry-card__label { color: var(--bs-secondary-color); font-size: .72rem; font-weight: 700; letter-spacing: .08em; margin-bottom: .35rem; text-transform: uppercase; }
   .enquiry-card__status { width: auto; min-width: 7rem; }
   .enquiry-card__details { border-left: 3px solid var(--bs-border-color); padding-left: 1rem; }

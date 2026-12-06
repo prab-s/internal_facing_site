@@ -37,6 +37,7 @@
   <script>
     window.__QUOTE_REQUEST_CONTEXT__ = {{ quote_request_context | default({}) | tojson }};
     window.__QUOTE_REQUEST_WORKFLOW__ = {{ {
+      "wording": enquiry_cms | default({}),
       "contextFields": (enquiry_cms.context_fields | default({}) if enquiry_cms is defined else {})
     } | tojson }};
   </script>
@@ -92,6 +93,8 @@
     rel="stylesheet"
   >
   <link rel="stylesheet" href="/static/css/site.css?v={{ app_build_marker }}">
+  <link rel="stylesheet" href="/static/css/cms-modules.css?v={{ app_build_marker }}">
+  <link rel="stylesheet" href="/static/css/rich-text.css?v={{ app_build_marker }}">
 
   <script>
     (function () {
@@ -196,6 +199,7 @@
   ></script>
   <script src="/static/js/quote-request.js?v={{ app_build_marker }}" defer></script>
   <script src="/static/js/performance-target-state.js?v={{ app_build_marker }}"></script>
+  {% block pdf_preview %}{% endblock %}
   {% block page_scripts %}{% endblock %}
   <!-- build: {{ app_build_marker }} -->
 </body>

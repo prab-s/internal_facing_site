@@ -79,7 +79,10 @@
       <div class="card-body">
         <div class="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-3">
           <h2 class="h5 mb-0">Browse by product type</h2>
-          <a class="btn btn-outline-secondary btn-sm text-end ms-auto flex-shrink-0" href="{{ media_url((all_product_types_pdf or {}).url or '/api/public/media/all-product-types-pdf') }}" target="_blank" rel="noopener">
+          <button type="button" class="btn btn-primary btn-sm ms-auto" data-pdf-preview="catalogue"
+            data-pdf-url="{{ media_url((all_product_types_pdf or {}).url or '/api/public/media/all-product-types-pdf') }}"
+            data-pdf-title="Full catalogue" data-pdf-size="{{ (all_product_types_pdf or {}).size or '' }}">Preview Catalogue</button>
+          <a class="btn btn-outline-secondary btn-sm text-end flex-shrink-0" href="{{ media_url((all_product_types_pdf or {}).url or '/api/public/media/all-product-types-pdf') }}" target="_blank" rel="noopener">
             <span class="d-block fw-semibold">📑 Download Full Catalogue PDF</span>
             {% if all_product_types_pdf and all_product_types_pdf.size %}
               <span class="d-block small text-muted">{{ all_product_types_pdf.size }}</span>
@@ -139,3 +142,5 @@
 {% block page_scripts %}
   <script src="/static/js/finder.js?v={{ app_build_marker }}"></script>
 {% endblock %}
+
+{% block pdf_preview %}{% include "partials/pdf_viewer.html" %}{% endblock %}

@@ -41,6 +41,6 @@
 .performance-table .performance-table__col--pressure,
 .performance-table .performance-table__col--airflow,
 .performance-table .performance-table__col--power-supply,
-.performance-table .performance-table__col--swl { width: 11%; }
+.performance-table .performance-table__col--flc { width: 11%; }
 .performance-table .performance-table__col--rpm,
 .performance-table .performance-table__col--power { width: 7%; }

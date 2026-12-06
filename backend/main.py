@@ -2,6 +2,7 @@ import asyncio
 import csv
 import base64
 import datetime
+from contextlib import ExitStack, contextmanager
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import httpx
 import json
@@ -32,7 +33,7 @@ from uuid import uuid4
 from xml.etree import ElementTree as ET
 
 import html5lib
-from fastapi import APIRouter, FastAPI, BackgroundTasks, Depends, HTTPException, Query, Request, Response, UploadFile, File, Form
+from fastapi import APIRouter, FastAPI, Depends, HTTPException, Query, Request, Response, UploadFile, File, Form
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.openapi.docs import get_swagger_ui_html
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
@@ -50,6 +51,7 @@ from PIL import Image, ImageDraw, ImageFont, ImageFilter, ImageOps
 from backend.image_processing import atomic_write, convert_image, ensure_preview, preview_name
 
 from backend.database import (
+    engine,
     ActivitySessionLocal,
     DEFAULT_DATA_DIR,
     SessionLocal,
@@ -85,6 +87,7 @@ from backend.models import (
 from backend.models import AppSettings
 from backend.timezone import APP_TIMEZONE, backend_now, backend_now_iso, file_mtime_milliseconds, generated_file_timestamp
 from backend.security import sanitize_rich_text, sanitizer_status, validate_zip_members
+from backend.mail_outbox import MailOutboxWorker, enqueue_enquiry_emails
 from backend.email import SMTPConfig, SMTPDiagnosticError, decrypt_smtp_password, encrypt_smtp_password, send_email, smtp_connection_test
 
 PERMISSIBLE_USE_MODES = {"dedicated", "upper", "lower", "both", "none"}
@@ -2360,6 +2363,53 @@ def bulk_import_describe_sheet_normalization(
     }
 
 
+def bulk_import_commit(db: Session):
+    """CRUD helpers flush inside an import unit; only its owner commits."""
+    if db.info.get("bulk_import_unit"):
+        db.flush()
+    else:
+        db.commit()
+
+
+@contextmanager
+def bulk_import_unit(db: Session, report: BulkImportResponse, state_maps=(), dry_run=False):
+    if dry_run:
+        try:
+            yield
+        except Exception:
+            db.rollback()
+            raise
+        return
+    counter_names = ("created_series", "updated_series", "created_products", "updated_products", "created_series_images", "created_product_images")
+    counters = {key: getattr(report, key) for key in counter_names}
+    manifest_count = len(report.manifest_sheets)
+    snapshots = [(mapping, dict(mapping)) for mapping in state_maps]
+    for key in ("bulk_import_deferred_series", "bulk_import_deferred_products"):
+        deferred = db.info.get(key)
+        if deferred is not None:
+            snapshots.append((deferred, dict(deferred)))
+    previous = db.info.get("bulk_import_unit", False)
+    db.info["bulk_import_unit"] = True
+    try:
+        yield
+        db.flush()
+        db.commit()
+    except Exception:
+        db.rollback()
+        for key, value in counters.items():
+            setattr(report, key, value)
+        del report.manifest_sheets[manifest_count:]
+        for mapping, snapshot in snapshots:
+            mapping.clear()
+            mapping.update(snapshot)
+        raise
+    finally:
+        if previous:
+            db.info["bulk_import_unit"] = previous
+        else:
+            db.info.pop("bulk_import_unit", None)
+
+
 def bulk_import_process_payloads(
     db: Session,
     tables: dict[str, list[dict]],
@@ -2369,6 +2419,7 @@ def bulk_import_process_payloads(
     default_downsample_imported_curves: bool = False,
     default_downsample_point_count: int = 5,
     default_auto_scale_overlays: bool = False,
+    progress=None,
 ) -> BulkImportResponse:
     report = BulkImportResponse(dry_run=dry_run)
     manifest = tables.get("__manifest__") if isinstance(tables.get("__manifest__"), dict) else {}
@@ -2376,6 +2427,10 @@ def bulk_import_process_payloads(
     defaults.setdefault("downsample_imported_curves", default_downsample_imported_curves)
     defaults.setdefault("downsample_point_count", default_downsample_point_count)
     defaults.setdefault("auto_scale_overlays", default_auto_scale_overlays)
+    if isinstance(defaults.get("only_sheet_names"), list):
+        missing = set(defaults["only_sheet_names"]) - set(tables)
+        if missing:
+            raise ValueError("Selected retry sheets were not found: " + ", ".join(sorted(missing)))
     default_series_id = parse_int_or_none(defaults.get("series_id")) if "series_id" in defaults else None
     default_series_name = str(defaults.get("series_name") or "").strip() or None
     report.tables = [
@@ -2411,12 +2466,18 @@ def bulk_import_process_payloads(
         if sheet_key:
             manifest_image_counts[sheet_key] = manifest_image_counts.get(sheet_key, 0) + 1
 
+    sheet_total = sum(isinstance(rows, list) and bulk_import_is_graph_sheet(rows) for rows in tables.values())
+    sheet_current = 0
     for table_name, rows in tables.items():
         if table_name == "__manifest__" or not isinstance(rows, list) or not bulk_import_is_graph_sheet(rows):
             continue
 
+        if progress:
+            progress(f"Processing sheet {sheet_current + 1}/{sheet_total}: {table_name}", sheet_current, sheet_total)
+        sheet_current += 1
         sheet_config = bulk_import_manifest_sheet_config(manifest, table_name)
-        if bool(sheet_config.get("skip_import")):
+        only_sheets = defaults.get("only_sheet_names")
+        if bool(sheet_config.get("skip_import")) or (isinstance(only_sheets, list) and table_name not in only_sheets):
             report.skipped_sheets.append(table_name)
             for entry in report.sheet_normalizations:
                 if entry.sheet_name == table_name:
@@ -2462,110 +2523,111 @@ def bulk_import_process_payloads(
             else "efficiency_higher_end"
         )
         try:
-            graph_state = bulk_import_build_graph_state(
-                rows,
-                downsample_imported_curves=downsample_imported_curves,
-                downsample_point_count=downsample_point_count,
-                auto_scale_overlays=bool(sheet_config.get("auto_scale_overlays", defaults.get("auto_scale_overlays", False))),
-                permissible_use_mode=permissible_use_mode,
-                permissible_use_source_key=permissible_use_source_key,
-            )
-            graph_rpm_lines = bulk_import_attach_rpm_points_to_lines(graph_state["rpmLines"], graph_state["rpmPoints"])
-            for entry in report.sheet_normalizations:
-                if entry.sheet_name == table_name:
-                    entry.rpm_line_count = len(graph_state["rpmLines"])
-                    entry.rpm_point_count = len(graph_state["rpmPoints"])
-                    entry.efficiency_point_count = len(graph_state["efficiencyPoints"])
-                    entry.error = None
-                    entry.include_in_import = True
-                    break
-            payload = {
-                "model": product_model,
-                "product_type_key": product_type_key,
-                "series_id": series_id,
-                "series_name": series_name,
-                "template_id": sheet_config.get("template_id"),
-                "printed_template_id": sheet_config.get("printed_template_id"),
-                "online_template_id": sheet_config.get("online_template_id"),
-                "description1_html": sheet_config.get("description1_html"),
-                "description2_html": sheet_config.get("description2_html"),
-                "description3_html": sheet_config.get("description3_html"),
-                "comments_html": sheet_config.get("comments_html"),
-                "show_rpm_band_shading": sheet_config.get("show_rpm_band_shading", True),
-                "permissible_use_mode": permissible_use_mode,
-                "band_graph_background_color": sheet_config.get("band_graph_background_color"),
-                "band_graph_label_text_color": sheet_config.get("band_graph_label_text_color"),
-                "band_graph_faded_opacity": sheet_config.get("band_graph_faded_opacity"),
-                "band_graph_permissible_label_color": sheet_config.get("band_graph_permissible_label_color"),
-                "rpm_lines": graph_rpm_lines,
-                "efficiency_points": graph_state["efficiencyPoints"],
-            }
-
-            if series_id is None and series_name:
-                series = bulk_import_find_series(db, {"name": series_name, "product_type_key": product_type_key})
-                if series is None:
-                    if dry_run:
-                        report.created_series += 1
-                    else:
-                        series = create_series(SeriesCreate(name=series_name, product_type_key=product_type_key), db)
-                        report.created_series += 1
-                if series is not None:
-                    payload["series_id"] = series.id
-                    payload["series_name"] = series.name
-            product = None
-            if product_id is not None:
-                product = db.get(Product, product_id)
-            if product is None:
-                product = bulk_import_find_product(db, {"model": product_model, "series_id": payload.get("series_id"), "series_name": series_name, "product_type_key": product_type_key})
-
-            if product is None:
-                if dry_run:
-                    report.created_products += 1
-                    product_sheet_lookup[bulk_import_sheet_key(table_name)] = {
-                        "model": product_model,
-                        "product_type_key": product_type_key,
-                        "series_name": series_name,
-                        "series_id": payload.get("series_id"),
-                    }
-                    continue
-                body = ProductCreate(**payload)
-                product = create_product(body, db)
-                report.created_products += 1
-            else:
-                if dry_run:
-                    report.updated_products += 1
-                else:
-                    update_body = ProductUpdate(**{key: value for key, value in payload.items() if value is not None})
-                    product = update_product(product.id, update_body, db)
-                    replace_product_graph_data(db, product, graph_rpm_lines, graph_state["efficiencyPoints"])
-                    db.commit()
-                    db.refresh(product)
-                    report.updated_products += 1
-
-            if product is not None and product.id is not None:
-                touched_products[product.id] = product
-                product_sheet_lookup[bulk_import_sheet_key(table_name)] = {
-                    "product_id": product.id,
-                    "model": product.model,
-                    "series_name": product.series_name,
-                    "product_type_key": product.product_type_key,
-                }
-                product_sheet_lookup[bulk_import_sheet_key(product_model)] = {
-                    "product_id": product.id,
-                    "model": product.model,
-                    "series_name": product.series_name,
-                    "product_type_key": product.product_type_key,
-                }
-                report.manifest_sheets.append(
-                    BulkImportManifestSheetResponse(
-                        sheet_name=table_name,
-                        product_model=product_model,
-                        product_type_key=product_type_key,
-                        series_id=parse_int_or_none(payload.get("series_id")),
-                        series_name=str(payload.get("series_name") or series_name or "").strip() or None,
-                        image_count=manifest_image_counts.get(bulk_import_sheet_key(table_name), 0),
-                    )
+            with bulk_import_unit(db, report, (touched_products, touched_series, known_series, product_sheet_lookup), dry_run):
+                graph_state = bulk_import_build_graph_state(
+                    rows,
+                    downsample_imported_curves=downsample_imported_curves,
+                    downsample_point_count=downsample_point_count,
+                    auto_scale_overlays=bool(sheet_config.get("auto_scale_overlays", defaults.get("auto_scale_overlays", False))),
+                    permissible_use_mode=permissible_use_mode,
+                    permissible_use_source_key=permissible_use_source_key,
                 )
+                graph_rpm_lines = bulk_import_attach_rpm_points_to_lines(graph_state["rpmLines"], graph_state["rpmPoints"])
+                for entry in report.sheet_normalizations:
+                    if entry.sheet_name == table_name:
+                        entry.rpm_line_count = len(graph_state["rpmLines"])
+                        entry.rpm_point_count = len(graph_state["rpmPoints"])
+                        entry.efficiency_point_count = len(graph_state["efficiencyPoints"])
+                        entry.error = None
+                        entry.include_in_import = True
+                        break
+                payload = {
+                    "model": product_model,
+                    "product_type_key": product_type_key,
+                    "series_id": series_id,
+                    "series_name": series_name,
+                    "template_id": sheet_config.get("template_id"),
+                    "printed_template_id": sheet_config.get("printed_template_id"),
+                    "online_template_id": sheet_config.get("online_template_id"),
+                    "description1_html": sheet_config.get("description1_html"),
+                    "description2_html": sheet_config.get("description2_html"),
+                    "description3_html": sheet_config.get("description3_html"),
+                    "comments_html": sheet_config.get("comments_html"),
+                    "show_rpm_band_shading": sheet_config.get("show_rpm_band_shading", True),
+                    "permissible_use_mode": permissible_use_mode,
+                    "band_graph_background_color": sheet_config.get("band_graph_background_color"),
+                    "band_graph_label_text_color": sheet_config.get("band_graph_label_text_color"),
+                    "band_graph_faded_opacity": sheet_config.get("band_graph_faded_opacity"),
+                    "band_graph_permissible_label_color": sheet_config.get("band_graph_permissible_label_color"),
+                    "rpm_lines": graph_rpm_lines,
+                    "efficiency_points": graph_state["efficiencyPoints"],
+                }
+
+                if series_id is None and series_name:
+                    series = bulk_import_find_series(db, {"name": series_name, "product_type_key": product_type_key})
+                    if series is None:
+                        if dry_run:
+                            report.created_series += 1
+                        else:
+                            series = create_series(SeriesCreate(name=series_name, product_type_key=product_type_key), db)
+                            report.created_series += 1
+                    if series is not None:
+                        payload["series_id"] = series.id
+                        payload["series_name"] = series.name
+                product = None
+                if product_id is not None:
+                    product = db.get(Product, product_id)
+                if product is None:
+                    product = bulk_import_find_product(db, {"model": product_model, "series_id": payload.get("series_id"), "series_name": series_name, "product_type_key": product_type_key})
+
+                if product is None:
+                    if dry_run:
+                        report.created_products += 1
+                        product_sheet_lookup[bulk_import_sheet_key(table_name)] = {
+                            "model": product_model,
+                            "product_type_key": product_type_key,
+                            "series_name": series_name,
+                            "series_id": payload.get("series_id"),
+                        }
+                        continue
+                    body = ProductCreate(**payload)
+                    product = create_product(body, db)
+                    report.created_products += 1
+                else:
+                    if dry_run:
+                        report.updated_products += 1
+                    else:
+                        update_body = ProductUpdate(**{key: value for key, value in payload.items() if value is not None})
+                        product = update_product(product.id, update_body, db)
+                        replace_product_graph_data(db, product, graph_rpm_lines, graph_state["efficiencyPoints"])
+                        bulk_import_commit(db)
+                        db.refresh(product)
+                        report.updated_products += 1
+
+                if product is not None and product.id is not None:
+                    touched_products[product.id] = product
+                    product_sheet_lookup[bulk_import_sheet_key(table_name)] = {
+                        "product_id": product.id,
+                        "model": product.model,
+                        "series_name": product.series_name,
+                        "product_type_key": product.product_type_key,
+                    }
+                    product_sheet_lookup[bulk_import_sheet_key(product_model)] = {
+                        "product_id": product.id,
+                        "model": product.model,
+                        "series_name": product.series_name,
+                        "product_type_key": product.product_type_key,
+                    }
+                    report.manifest_sheets.append(
+                        BulkImportManifestSheetResponse(
+                            sheet_name=table_name,
+                            product_model=product_model,
+                            product_type_key=product_type_key,
+                            series_id=parse_int_or_none(payload.get("series_id")),
+                            series_name=str(payload.get("series_name") or series_name or "").strip() or None,
+                            image_count=manifest_image_counts.get(bulk_import_sheet_key(table_name), 0),
+                        )
+                    )
         except Exception as exc:
             report.errors.append(f"Sheet import failed for '{table_name}': {exc}")
             for entry in report.sheet_normalizations:
@@ -2631,124 +2693,156 @@ def bulk_import_process_payloads(
             report.errors.append(f'Image "{source_name}" listed in the manifest was not uploaded.')
             continue
 
-        if kind == "series":
-            series = bulk_import_find_series(db, {"name": sheet_name, "product_type_key": image_spec.get("product_type_key") or defaults.get("product_type_key") or "fan"})
-            if series is None and not dry_run:
-                continue
-            if series is None and dry_run:
-                report.created_series_images += 1
-                continue
-            attach_series_image(series, file_name, image_bytes, parse_int_or_none(image_spec.get("sort_order")))
-        else:
-            lookup = product_sheet_lookup.get(bulk_import_sheet_key(sheet_name))
-            product = db.get(Product, lookup["product_id"]) if lookup and lookup.get("product_id") else bulk_import_find_product(db, {"model": sheet_name, "product_type_key": image_spec.get("product_type_key") or defaults.get("product_type_key") or "fan"})
-            if product is None and not dry_run:
-                continue
-            if product is None and dry_run:
-                report.created_product_images += 1
-                continue
-            attach_product_image(product, file_name, image_bytes, parse_int_or_none(image_spec.get("sort_order")))
+        try:
+            with bulk_import_unit(db, report, (touched_products, touched_series, known_series), dry_run):
+                if kind == "series":
+                    series = bulk_import_find_series(db, {"name": sheet_name, "product_type_key": image_spec.get("product_type_key") or defaults.get("product_type_key") or "fan"})
+                    if series is None and not dry_run:
+                        continue
+                    if series is None and dry_run:
+                        report.created_series_images += 1
+                        continue
+                    attach_series_image(series, file_name, image_bytes, parse_int_or_none(image_spec.get("sort_order")))
+                else:
+                    lookup = product_sheet_lookup.get(bulk_import_sheet_key(sheet_name))
+                    product = db.get(Product, lookup["product_id"]) if lookup and lookup.get("product_id") else bulk_import_find_product(db, {"model": sheet_name, "product_type_key": image_spec.get("product_type_key") or defaults.get("product_type_key") or "fan"})
+                    if product is None and not dry_run:
+                        continue
+                    if product is None and dry_run:
+                        report.created_product_images += 1
+                        continue
+                    attach_product_image(product, file_name, image_bytes, parse_int_or_none(image_spec.get("sort_order")))
+
+        except Exception as exc:
+            report.errors.append(f'Image import failed for "{source_name}": {exc}')
 
     for table_name in ("series", "products", "product_images", "series_images"):
+        if isinstance(defaults.get("only_sheet_names"), list) and table_name not in defaults["only_sheet_names"]:
+            continue
         rows = tables.get(table_name, [])
         if not isinstance(rows, list):
             continue
         if table_name == "series":
             for row in rows:
                 try:
-                    series = bulk_import_find_series(db, row)
-                    payload = dict(row)
-                    if series is None:
-                        if "name" not in payload or not str(payload.get("name") or "").strip():
-                            report.errors.append("Series row is missing a name.")
-                            continue
-                        if dry_run:
+                    with bulk_import_unit(db, report, (touched_products, touched_series, known_series), dry_run):
+                        series = bulk_import_find_series(db, row)
+                        payload = dict(row)
+                        if series is None:
+                            if "name" not in payload or not str(payload.get("name") or "").strip():
+                                report.errors.append("Series row is missing a name.")
+                                continue
+                            if dry_run:
+                                report.created_series += 1
+                                continue
+                            series = create_series(SeriesCreate(**payload), db)
                             report.created_series += 1
-                            continue
-                        series = create_series(SeriesCreate(**payload), db)
-                        report.created_series += 1
-                    else:
-                        if dry_run:
-                            report.updated_series += 1
                         else:
-                            update_series(series.id, SeriesUpdate(**payload), db)
-                            series = db.get(Series, series.id)
-                            report.updated_series += 1
-                    if series is not None and series.id is not None:
-                        touched_series[series.id] = series
+                            if dry_run:
+                                report.updated_series += 1
+                            else:
+                                update_series(series.id, SeriesUpdate(**payload), db)
+                                series = db.get(Series, series.id)
+                                report.updated_series += 1
+                        if series is not None and series.id is not None:
+                            touched_series[series.id] = series
                 except Exception as exc:
                     report.errors.append(f"Series import failed for row {row!r}: {exc}")
         elif table_name == "products":
             for row in rows:
                 try:
-                    payload = dict(row)
-                    series = bulk_import_resolve_series_lookup(db, payload, known_series)
-                    if series is not None:
-                        payload.setdefault("series_id", series.id)
-                        payload.setdefault("series_name", series.name)
-                        payload.setdefault("product_type_key", series.product_type.key)
-                    payload.setdefault("product_type_key", "fan")
+                    with bulk_import_unit(db, report, (touched_products, touched_series, known_series), dry_run):
+                        payload = dict(row)
+                        series = bulk_import_resolve_series_lookup(db, payload, known_series)
+                        if series is not None:
+                            payload.setdefault("series_id", series.id)
+                            payload.setdefault("series_name", series.name)
+                            payload.setdefault("product_type_key", series.product_type.key)
+                        payload.setdefault("product_type_key", "fan")
 
-                    product = bulk_import_find_product(db, payload)
-                    if product is None:
-                        if "model" not in payload or not str(payload.get("model") or "").strip():
-                            report.errors.append("Product row is missing a model.")
-                            continue
-                        if dry_run:
+                        product = bulk_import_find_product(db, payload)
+                        if product is None:
+                            if "model" not in payload or not str(payload.get("model") or "").strip():
+                                report.errors.append("Product row is missing a model.")
+                                continue
+                            if dry_run:
+                                report.created_products += 1
+                                continue
+                            product = create_product(ProductCreate(**payload), db)
                             report.created_products += 1
-                            continue
-                        product = create_product(ProductCreate(**payload), db)
-                        report.created_products += 1
-                    else:
-                        if dry_run:
-                            report.updated_products += 1
                         else:
-                            update_product(product.id, ProductUpdate(**payload), db)
-                            product = db.get(Product, product.id)
-                            report.updated_products += 1
-                    if product is not None and product.id is not None:
-                        touched_products[product.id] = product
+                            if dry_run:
+                                report.updated_products += 1
+                            else:
+                                update_product(product.id, ProductUpdate(**payload), db)
+                                product = db.get(Product, product.id)
+                                report.updated_products += 1
+                        if product is not None and product.id is not None:
+                            touched_products[product.id] = product
                 except Exception as exc:
                     report.errors.append(f"Product import failed for row {row!r}: {exc}")
         else:
             for row in rows:
                 try:
-                    file_name = str(row.get("file_name") or "").strip()
-                    if not file_name:
-                        continue
-                    image_bytes, _ = bulk_import_resolve_image_bytes(image_sources, file_name)
-                    if image_bytes is None:
-                        continue
-                    if table_name == "product_images":
-                        product = bulk_import_find_product(db, row)
-                        if product is None:
+                    with bulk_import_unit(db, report, (touched_products, touched_series, known_series), dry_run):
+                        file_name = str(row.get("file_name") or "").strip()
+                        if not file_name:
                             continue
-                        attach_product_image(product, file_name, image_bytes, parse_int_or_none(row.get("sort_order")))
-                    elif table_name == "series_images":
-                        series = bulk_import_find_series(db, row)
-                        if series is None:
-                            series = bulk_import_resolve_series_lookup(db, row, known_series)
-                        if series is None:
+                        image_bytes, _ = bulk_import_resolve_image_bytes(image_sources, file_name)
+                        if image_bytes is None:
                             continue
-                        attach_series_image(series, file_name, image_bytes, parse_int_or_none(row.get("sort_order")))
+                        if table_name == "product_images":
+                            product = bulk_import_find_product(db, row)
+                            if product is None:
+                                continue
+                            attach_product_image(product, file_name, image_bytes, parse_int_or_none(row.get("sort_order")))
+                        elif table_name == "series_images":
+                            series = bulk_import_find_series(db, row)
+                            if series is None:
+                                series = bulk_import_resolve_series_lookup(db, row, known_series)
+                            if series is None:
+                                continue
+                            attach_series_image(series, file_name, image_bytes, parse_int_or_none(row.get("sort_order")))
                 except Exception as exc:
                     report.errors.append(f"{table_name} import failed for row {row!r}: {exc}")
 
     if not dry_run:
-        for product in touched_products.values():
-            sync_graph_image(product, list(product.rpm_lines), list(product.efficiency_points))
-            sync_product_image_files(product)
-        for series in touched_series.values():
-            sync_series_image_files(series)
-            refresh_series_graph(series)
-        db.commit()
-        for product in touched_products.values():
-            db.refresh(product)
-        for series in touched_series.values():
-            db.refresh(series)
-        notify_public_catalogue_cache_refresh()
+        touched_series.update(db.info.pop("bulk_import_deferred_series", {}))
+        touched_products.update(db.info.pop("bulk_import_deferred_products", {}))
+        bulk_import_finalize(db, report, touched_products, touched_series, progress)
 
     return report
+
+
+def bulk_import_finalize(db, report, products, series, progress=None):
+    items = [("product", key, value) for key, value in products.items()]
+    items += [("series", key, value) for key, value in series.items()]
+    for index, (kind, record_id, record) in enumerate(items):
+        if progress:
+            progress(f"Updating {kind} graph and images: {record_id}", index, len(items))
+        try:
+            # Lookups in retry jobs can be lazy; keep them inside the error boundary.
+            if record is None:
+                record = db.get(Product if kind == "product" else Series, record_id)
+            if record is None:
+                raise ValueError("Record no longer exists")
+            if kind == "product":
+                sync_graph_image(record, list(record.rpm_lines), list(record.efficiency_points))
+                sync_product_image_files(record)
+            else:
+                sync_series_image_files(record)
+                refresh_series_graph(record)
+            db.commit()
+        except Exception as exc:
+            db.rollback()
+            logger.exception("Bulk import finalisation failed: %s %s", kind, record_id)
+            report.finalization_failures.append({"kind": kind, "id": record_id, "error": str(exc)})
+    if report.finalization_failures:
+        report.warnings.append("Product data was saved, but some graph/image updates failed. Retry these updates without re-importing the workbook.")
+    try:
+        notify_public_catalogue_cache_refresh()
+    except Exception as exc:
+        report.warnings.append(f"Catalogue refresh notification failed: {exc}")
 
 
 def bulk_import_sources_from_uploads(
@@ -2758,6 +2852,14 @@ def bulk_import_sources_from_uploads(
     image_sources: dict[str, bytes] = {}
     sheet_meta: dict[str, dict] = {}
     duplicates: set[str] = set()
+    sheet_sources = {}
+
+    def add_table(name, rows, source):
+        key = bulk_import_sheet_key(name)
+        if key in sheet_sources:
+            raise ValueError(f'Duplicate sheet/table name "{name}" in "{sheet_sources[key]}" and "{source}". Rename one sheet or import the workbooks separately.')
+        sheet_sources[key] = source
+        tables[name] = rows
 
     for upload in files:
         raw_name = normalize_bulk_import_source_name(upload.filename or "")
@@ -2768,12 +2870,12 @@ def bulk_import_sources_from_uploads(
         if suffix in {".xlsx", ".xlsm"}:
             workbook_tables, workbook_sheet_meta = load_bulk_import_workbook(raw_name, contents)
             for sheet_name, rows in workbook_tables.items():
-                tables[sheet_name] = rows
+                add_table(sheet_name, rows, raw_name)
             for sheet_name, meta in workbook_sheet_meta.items():
                 sheet_meta[sheet_name] = meta
         elif suffix == ".csv":
             table_name = str(Path(raw_name).stem or raw_name).strip() or raw_name
-            tables[table_name] = load_bulk_import_csv(raw_name, contents)
+            add_table(table_name, load_bulk_import_csv(raw_name, contents), raw_name)
             sheet_meta[table_name] = {
                 "sheet_name": table_name,
                 "row_count": len(tables[table_name]),
@@ -2794,7 +2896,7 @@ def bulk_import_sources_from_uploads(
     return tables, image_sources, sheet_meta
 
 
-async def bulk_import_assets(
+def bulk_import_assets(
     dry_run: bool = False,
     downsample_imported_curves: bool = False,
     downsample_point_count: int = 5,
@@ -2809,7 +2911,7 @@ async def bulk_import_assets(
 
         # Read all uploads before any database writes so dry runs and imports share the same parsing path.
         for upload in files:
-            await upload.seek(0)
+            upload.file.seek(0)
 
         tables, image_sources, sheet_meta = bulk_import_sources_from_uploads(files, manifest_json=manifest_json)
         if not tables and not image_sources:
@@ -3217,9 +3319,23 @@ def prepare_catalogue_image(contents: bytes, file_name: str) -> tuple[bytes, str
     return converted, str(Path(file_name).with_suffix(suffix))
 
 
+def catalogue_image_migration_signature(source: Path, owner_id: int, file_name: str) -> dict:
+    stat = source.stat()
+    return {
+        # Increment when canonical image conversion rules change.
+        "version": 1,
+        "owner_id": owner_id,
+        "file_name": file_name,
+        "size": stat.st_size,
+        "mtime_ns": stat.st_mtime_ns,
+        "ctime_ns": stat.st_ctime_ns,
+    }
+
+
 def migrate_catalogue_images():
-    """Normalize existing media before serving requests; safe to rerun on restart."""
+    """Normalize new/changed media and reuse completed per-image migration state."""
     converted_count = 0
+    skipped_count = 0
     with SessionLocal() as db:
         for model, owner_field, resolve, target, preview in (
             (ProductImage, "product_id", product_image_path, product_image_target_path, ensure_public_product_image_derivative),
@@ -3236,6 +3352,19 @@ def migrate_catalogue_images():
                 if not source.is_file():
                     logger.warning("Catalogue image missing: %s", source)
                     db.rollback()
+                    continue
+                destination = target(owner_id, old_name)
+                state_path = destination.parent / ".migration-state" / f"{image.id}.json"
+                signature = catalogue_image_migration_signature(source, owner_id, old_name)
+                try:
+                    previous = json.loads(state_path.read_text(encoding="utf-8"))
+                except (OSError, ValueError):
+                    previous = None
+                if source == destination and previous == signature:
+                    # ensure_preview only decodes if the preview is missing or stale.
+                    preview(owner_id, old_name)
+                    db.rollback()  # Release the row lock without rewriting the record.
+                    skipped_count += 1
                     continue
                 original = source.read_bytes()
                 try:
@@ -3260,6 +3389,11 @@ def migrate_catalogue_images():
                     obsolete.unlink(missing_ok=True)
                 if old_name != new_name:
                     target(owner_id, preview_name(old_name)).unlink(missing_ok=True)
+                # Record completion only after conversion, preview generation,
+                # database commit, and retirement of obsolete files all succeed.
+                atomic_write(state_path, json.dumps(
+                    catalogue_image_migration_signature(destination, owner_id, new_name)
+                ).encode("utf-8"))
                 converted_count += int(changed)
         # Older rename/copy operations left previews under retired filenames.
         # These double-extension WebP files are no longer referenced by rows.
@@ -3267,7 +3401,7 @@ def migrate_catalogue_images():
             for obsolete in directory.rglob("*.webp"):
                 if Path(obsolete.stem).suffix.lower() in {".jpg", ".jpeg", ".png", ".gif", ".bmp", ".tif", ".tiff", ".avif", ".webp"}:
                     obsolete.unlink(missing_ok=True)
-    logger.info("Catalogue image migration: %d converted", converted_count)
+    logger.info("Catalogue image migration: %d converted, %d unchanged skipped", converted_count, skipped_count)
     return converted_count
 
 
@@ -3337,6 +3471,43 @@ def remove_generated_variants(directory: Path, stem: str, extension: str):
 
 def remove_all_product_types_pdf_files():
     remove_generated_variants(PRODUCT_TYPE_PDFS_DIR, "product_type_printed_all", ".pdf")
+
+
+def invalidate_all_product_types_pdf():
+    """Mark the published catalogue stale without removing the customer's download."""
+    PRODUCT_TYPE_PDFS_DIR.mkdir(parents=True, exist_ok=True)
+    marker = PRODUCT_TYPE_PDFS_DIR / "all-product-types-pdf.stale"
+    marker.write_text(uuid4().hex)
+
+
+def _catalogue_invalidation_token() -> str:
+    marker = PRODUCT_TYPE_PDFS_DIR / "all-product-types-pdf.stale"
+    return marker.read_text() if marker.is_file() else ""
+
+
+def all_product_types_pdf_is_stale(file_path: Path) -> bool:
+    token = _catalogue_invalidation_token()
+    published = PRODUCT_TYPE_PDFS_DIR / "all-product-types-pdf.published"
+    acknowledged = published.read_text() if published.is_file() else ""
+    return not file_path.is_file() or token != acknowledged
+
+
+def publish_all_product_types_pdf(writer, output_path: Path, generation_token: str | None = None):
+    """Publish only a complete file; failed writes leave the previous PDF intact."""
+    if generation_token is None:
+        generation_token = _catalogue_invalidation_token()
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix=".catalogue-build-", dir=output_path.parent) as work:
+        staging = Path(work) / "catalogue.pdf"
+        with staging.open("wb") as handle:
+            writer.write(handle)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(staging, output_path)
+        # A change during generation must still be marked stale after publication.
+        acknowledgement = Path(work) / "published"
+        acknowledgement.write_text(generation_token)
+        os.replace(acknowledgement, PRODUCT_TYPE_PDFS_DIR / "all-product-types-pdf.published")
 
 
 def remove_product_type_pdf_files(product_type: ProductType):
@@ -4602,9 +4773,11 @@ def render_fan_acoustic_table(product: Product) -> str:
 
 def _renderable_product_images(product: Product) -> list[tuple[int, ProductImage, Path]]:
     ordered_images = sorted(product.product_images, key=lambda image: (image.sort_order, image.id))
+    if product.inherits_series_image:
+        ordered_images = ([product.effective_primary_image] if product.effective_primary_image else []) + ordered_images[1:]
     renderable_images: list[tuple[int, ProductImage, Path]] = []
     for index, image in enumerate(ordered_images, start=1):
-        image_path = product_image_path(product.id, image.file_name)
+        image_path = effective_image_path(image)
         if image_path.is_file():
             renderable_images.append((index, image, image_path))
     return renderable_images
@@ -4738,12 +4911,7 @@ def build_product_pdf_html(product: Product) -> tuple[str, str]:
     stylesheet_text = load_pdf_template_stylesheet(stylesheet_path)
     html_template = inline_template_stylesheet(html_template, stylesheet_text)
 
-    primary_image_uri = ""
-    if product.product_images:
-        first_image = sorted(product.product_images, key=lambda img: (img.sort_order, img.id))[0]
-        first_image_path = product_image_path(product.id, first_image.file_name)
-        if first_image_path.is_file():
-            primary_image_uri = first_image_path.as_uri()
+    primary_image_uri = product_primary_image_uri(product)
 
     logo_uri = resolve_pdf_logo_uri(project_root, template_path)
     footer_logo_uri = resolve_pdf_footer_logo_uri(project_root, logo_uri)
@@ -4824,7 +4992,7 @@ def generate_product_pdf(
 
 def generate_product_pdfs(product: Product, progress_callback=None) -> Path:
     output_path = generate_product_pdf(product, progress_callback=progress_callback)
-    remove_all_product_types_pdf_files()
+    invalidate_all_product_types_pdf()
     return output_path
 
 
@@ -5153,11 +5321,13 @@ def render_series_image_html(
     placeholder_class: str = "series-image-placeholder",
 ) -> str:
     ordered_images = sorted(series.series_images or [], key=lambda image: (image.sort_order, image.id))
+    if series.primary_product_image is not None:
+        ordered_images = [series.primary_product_image] + ordered_images[1:]
     if image_index < 1 or len(ordered_images) < image_index:
         return f'<div class="{html.escape(placeholder_class)}">{html.escape(placeholder_text)}</div>'
 
     image = ordered_images[image_index - 1]
-    image_path = series_image_path(series.id, image.file_name)
+    image_path = effective_image_path(image)
     if not image_path.is_file():
         return f'<div class="{html.escape(placeholder_class)}">{html.escape(placeholder_text)}</div>'
 
@@ -5166,11 +5336,13 @@ def render_series_image_html(
 
 def _build_series_outline_image_path(series: Series, image_index: int, temp_dir: Path) -> Path | None:
     ordered_images = sorted(series.series_images or [], key=lambda image: (image.sort_order, image.id))
+    if series.primary_product_image is not None:
+        ordered_images = [series.primary_product_image] + ordered_images[1:]
     if image_index < 1 or len(ordered_images) < image_index:
         return None
 
     image = ordered_images[image_index - 1]
-    image_path = series_image_path(series.id, image.file_name)
+    image_path = effective_image_path(image)
     if not image_path.is_file():
         return None
 
@@ -5266,11 +5438,13 @@ def _build_series_cover_background_image_path(series: Series, temp_dir: Path) ->
         return output_path
 
     ordered_images = sorted(series.series_images or [], key=lambda image: (image.sort_order, image.id))
+    if series.primary_product_image is not None:
+        ordered_images = [series.primary_product_image] + ordered_images[1:]
     if not ordered_images:
         return None
 
     image = ordered_images[0]
-    image_path = series_image_path(series.id, image.file_name)
+    image_path = effective_image_path(image)
     if not image_path.is_file():
         return None
 
@@ -5304,11 +5478,13 @@ def _build_series_cover_spread_background_image_path(series: Series, temp_dir: P
         return output_path
 
     ordered_images = sorted(series.series_images or [], key=lambda image: (image.sort_order, image.id))
+    if series.primary_product_image is not None:
+        ordered_images = [series.primary_product_image] + ordered_images[1:]
     if not ordered_images:
         return None
 
     image = ordered_images[0]
-    image_path = series_image_path(series.id, image.file_name)
+    image_path = effective_image_path(image)
     if not image_path.is_file():
         return None
 
@@ -5530,7 +5706,6 @@ def render_series_performance_table_html(series: Series, include_product_links: 
         include_product_links=include_product_links,
         include_rpm=True,
         include_power_supply=True,
-        replace_flc_with_swl=True,
     )
     return (
         '<div class="performance-table">'
@@ -5544,7 +5719,7 @@ def render_series_performance_table_html(series: Series, include_product_links: 
         + '<col class="performance-table__col performance-table__col--pressure" />'
         + '<col class="performance-table__col performance-table__col--airflow" />'
         + '<col class="performance-table__col performance-table__col--power-supply" />'
-        + '<col class="performance-table__col performance-table__col--swl" />'
+        + '<col class="performance-table__col performance-table__col--flc" />'
         + '<col class="performance-table__col performance-table__col--rpm" />'
         + '<col class="performance-table__col performance-table__col--power" />'
         + '</colgroup>'
@@ -5554,7 +5729,7 @@ def render_series_performance_table_html(series: Series, include_product_links: 
         + _performance_header("Pressure Range", "pressure")
         + _performance_header("Airflow Range", "airflow")
         + _performance_header("Power Supply", "power")
-        + _performance_header("SWL Range", "sound")
+        + _performance_header("FLC", "flc")
         + _performance_header("RPM", "rpm")
         + _performance_header("Power", "power")
         + "</tr></thead>"
@@ -5864,28 +6039,26 @@ def generate_series_pdf(
 
 def generate_series_pdfs(series: Series, progress_callback=None) -> Path:
     output_path = generate_series_pdf(series, progress_callback=progress_callback)
-    remove_all_product_types_pdf_files()
+    invalidate_all_product_types_pdf()
     return output_path
 
 
+def effective_image_path(image):
+    if isinstance(image, ProductImage):
+        return product_image_path(image.product_id, image.file_name)
+    return series_image_path(image.series_id, image.file_name)
+
+
 def product_primary_image_uri(product: Product) -> str:
-    ordered_images = sorted(product.product_images or [], key=lambda img: (img.sort_order, img.id))
-    if not ordered_images:
-        return ""
-    first_image_path = product_image_path(product.id, ordered_images[0].file_name)
-    if not first_image_path.is_file():
-        return ""
-    return first_image_path.as_uri()
+    image = product.effective_primary_image
+    path = effective_image_path(image) if image else None
+    return path.as_uri() if path and path.is_file() else ""
 
 
 def series_primary_image_uri(series: Series) -> str:
-    ordered_images = sorted(series.series_images or [], key=lambda img: (img.sort_order, img.id))
-    if not ordered_images:
-        return ""
-    first_image_path = series_image_path(series.id, ordered_images[0].file_name)
-    if not first_image_path.is_file():
-        return ""
-    return first_image_path.as_uri()
+    image = series.effective_primary_image
+    path = effective_image_path(image) if image else None
+    return path.as_uri() if path and path.is_file() else ""
 
 
 def series_secondary_image_uri(series: Series) -> str:
@@ -6710,7 +6883,7 @@ def generate_product_type_pdf_with_metadata(product_type: ProductType, progress_
 
 def generate_product_type_pdf(product_type: ProductType, progress_callback=None) -> Path:
     output_path, _ = generate_product_type_pdf_with_metadata(product_type, progress_callback=progress_callback)
-    remove_all_product_types_pdf_files()
+    invalidate_all_product_types_pdf()
     return output_path
 
 
@@ -6809,6 +6982,7 @@ def generate_all_product_types_pdf(
     series pages, tabs, and separator pages.  Only their common front matter
     is shared by the combined catalogue and should be emitted once.
     """
+    generation_token = _catalogue_invalidation_token()
     ordered_types = sorted(product_types, key=lambda item: (getattr(item, "sort_order", 0) or 0, item.id or 0))
     if not ordered_types:
         raise RuntimeError("No product types are available for the combined catalogue.")
@@ -6907,9 +7081,7 @@ def generate_all_product_types_pdf(
         writer,
         [{"title": "All Product Types", "page": 1 if shared_front_matter_count > 1 else 0, "children": all_outline_children}],
     )
-    output_path.parent.mkdir(parents=True, exist_ok=True)
-    with output_path.open("wb") as handle:
-        writer.write(handle)
+    publish_all_product_types_pdf(writer, output_path, generation_token)
     logger.info("[all-product-types-pdf] pages=%d output=%s", current_page_count, output_path)
     return output_path
 
@@ -6933,9 +7105,8 @@ def delete_associated_document_files(owner):
 
 def delete_product_type_assets(product_type: ProductType):
     remove_product_type_pdf_files(product_type)
-    # The combined catalogue contains this product type and must not survive
-    # as a silently stale public download after the type is removed.
-    remove_all_product_types_pdf_files()
+    # Keep the published catalogue available until its replacement is ready.
+    invalidate_all_product_types_pdf()
     delete_associated_document_files(product_type)
 
 
@@ -7341,6 +7512,10 @@ def sync_graph_image(product: Product, rpm_lines: list[RpmLine], efficiency_poin
 
 
 def delete_product_assets(product: Product):
+    from sqlalchemy.orm import object_session
+    db = object_session(product)
+    if db is not None and db.query(Series).join(ProductImage, Series.primary_product_image_id == ProductImage.id).filter(ProductImage.product_id == product.id).first():
+        raise HTTPException(409, "A series uses an image from this product. Choose another series primary image before deleting the product.")
     for image in product.product_images:
         delete_product_image_file(image)
     if product.graph_image_path:
@@ -7356,6 +7531,13 @@ def refresh_series_graph(series: Series):
 
 
 def refresh_graph_for_product(db: Session, product: Product):
+    deferred_series = db.info.get("bulk_import_deferred_series")
+    if deferred_series is not None:
+        # The import regenerates each product and affected series once, after
+        # every sheet has replaced its graph data.
+        if product.series is not None:
+            deferred_series[product.series.id] = product.series
+        return
     db.refresh(product)
     sync_graph_image(product, list(product.rpm_lines), list(product.efficiency_points))
     series = product.series
@@ -7574,8 +7756,8 @@ def _site_page_response(page: SitePage) -> dict:
         "content_type": page.content_type,
         "draft_content": page.draft_content or {},
         "published_content": page.published_content or {},
-        "draft_layout": _marketing_layout_fallback(page.slug, page.draft_content or {}, page.draft_layout),
-        "published_layout": _marketing_layout_fallback(page.slug, page.published_content or {}, page.published_layout),
+        "draft_layout": _validate_site_page_layout(_marketing_layout_fallback(page.slug, page.draft_content or {}, page.draft_layout)),
+        "published_layout": _validate_site_page_layout(_marketing_layout_fallback(page.slug, page.published_content or {}, page.published_layout)),
         "draft_seo": page.draft_seo or {},
         "published_seo": page.published_seo or {},
         "status": page.status,
@@ -7584,7 +7766,7 @@ def _site_page_response(page: SitePage) -> dict:
     }
 
 
-ACTION_TYPES = {"none", "page", "modal", "external_url", "email", "event"}
+ACTION_TYPES = {"none", "page", "modal", "external_url", "email"}
 
 
 def _validate_action(action: object) -> dict | None:
@@ -7595,6 +7777,10 @@ def _validate_action(action: object) -> dict | None:
         raise HTTPException(status_code=400, detail="CMS actions must be objects.")
     action_type = str(action.get("type") or "none")
     target = str(action.get("target") or "").strip()
+    # Retire saved event actions without breaking existing page/navigation reads.
+    # They no longer render or execute anything.
+    if action_type == "event":
+        return {"type": "none"}
     if action_type not in ACTION_TYPES:
         raise HTTPException(status_code=400, detail=f"Unsupported CMS action type: {action_type}.")
     if action_type == "none":
@@ -7609,8 +7795,6 @@ def _validate_action(action: object) -> dict | None:
         raise HTTPException(status_code=400, detail="External CMS actions must use http or https.")
     if action_type == "email" and not re.match(r"^mailto:[^\s@]+@[^\s@]+\.[^\s@]+$", target, re.IGNORECASE):
         raise HTTPException(status_code=400, detail="Email CMS actions must use a valid mailto target.")
-    if action_type == "event" and not re.fullmatch(r"[a-z][a-z0-9._:-]*", target):
-        raise HTTPException(status_code=400, detail="CMS event names may only contain letters, numbers, dots, colons, and hyphens.")
     result = {"type": action_type, "target": target}
     if action_type == "modal" and action.get("defaultType") in ENQUIRY_MODAL_OPTION_VALUES:
         result["defaultType"] = action["defaultType"]
@@ -7629,43 +7813,11 @@ def _validate_action(action: object) -> dict | None:
 
 
 def _validate_site_page_layout(layout: object) -> list:
-    if layout is None:
-        return []
-    if not isinstance(layout, list):
-        raise HTTPException(status_code=400, detail="CMS layout must be a list of sections.")
-    checked = json.loads(json.dumps(layout))
-    migrated_cta_label = ""
-    has_cta_section = False
-    for section in checked:
-        if not isinstance(section, dict):
-            raise HTTPException(status_code=400, detail="CMS layout sections must be objects.")
-        if section.get("type") == "cta":
-            has_cta_section = True
-            section.setdefault("actionLabel", "Make an enquiry")
-            if "action" not in section:
-                section["action"] = {"type": "modal", "target": "quoteRequestModal"}
-        if "action" in section:
-            section["action"] = _validate_action(section.get("action"))
-        for card in section.get("cards") or []:
-            if not isinstance(card, dict):
-                continue
-            legacy_label = card.get("ctaLabel") if card.get("ctaLabel") and card.get("ctaLabel") != card.get("title") else ""
-            if legacy_label or card.get("action"):
-                migrated_cta_label = migrated_cta_label or legacy_label or "Make an enquiry"
-            card.pop("action", None)
-            card.pop("ctaLabel", None)
-    if migrated_cta_label and not has_cta_section:
-        checked.append({
-            "id": f"migrated-cta-{len(checked) + 1}",
-            "type": "cta",
-            "title": "Need help choosing the right route?",
-            "width": "full",
-            "columns": 1,
-            "content": "<h2>Need help choosing the right route?</h2><p>Tell us what you need and we’ll help with the next step.</p>",
-            "actionLabel": migrated_cta_label,
-            "action": {"type": "modal", "target": "quoteRequestModal"},
-        })
-    return checked
+    from backend.cms_modules import normalize_layout
+    try:
+        return normalize_layout(layout, _validate_action) or []
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 PROTECTED_SITE_PAGE_SLUGS = {"enquiries-modal"}
@@ -7722,7 +7874,7 @@ def _site_asset_usage(db: Session, asset: SiteAsset) -> list[str]:
         return False
 
     for page in db.query(SitePage).all():
-        if contains(page.draft_content) or contains(page.published_content):
+        if any(contains(value) for value in (page.draft_content, page.published_content, page.draft_layout, page.published_layout)):
             used_by.append(page.label)
     return used_by
 
@@ -7813,22 +7965,26 @@ def _quote_request_clean_multiline(value: object, limit: int = 4000) -> str:
 
 
 def _quote_request_subject(record: QuoteRequest) -> str:
+    from backend.enquiry_wording import record_wording
+    wording = record_wording(record)
     page_title = _quote_request_clean(record.page_card_title or record.page_title or "Vent-Tech quote request", 120)
-    type_label = QUOTE_REQUEST_REQUEST_TYPE_LABELS.get(record.request_type or "", "Quote request")
+    type_label = _quote_request_clean(wording.get(f"{record.request_type}_title", "Quote request"), 120)
     return f"Vent-Tech quote request - {page_title} - {type_label}"
 
 
 def _quote_request_tailored_requirements(record: QuoteRequest) -> list[tuple[str, str]]:
+    from backend.enquiry_wording import record_wording
+    wording = record_wording(record)
     if record.request_type != "tailored":
         return []
     context_json = getattr(record, "context_json", {}) or {}
     raw_requirements = context_json.get("tailored_requirements") if isinstance(context_json, dict) else {}
     requirements = []
     if isinstance(raw_requirements, dict):
-        for requirement in raw_requirements.values():
+        for key, requirement in raw_requirements.items():
             if not isinstance(requirement, dict):
                 continue
-            label = _quote_request_clean(requirement.get("label"), 80)
+            label = wording.get(f"{key}_label", "") if context_json.get("enquiry_wording") else _quote_request_clean(requirement.get("label"), 80)
             value = _quote_request_clean(requirement.get("value"), 120)
             if label and value:
                 requirements.append((label, value))
@@ -7836,14 +7992,16 @@ def _quote_request_tailored_requirements(record: QuoteRequest) -> list[tuple[str
     # page context, without showing these fields for other request streams.
     if not requirements:
         requirements = [
-            ("Maximum airflow", record.airflow_max),
-            ("Maximum pressure", record.pressure_max),
-            ("Maximum power", record.power_limit),
+            (wording["airflow_max_label"], record.airflow_max),
+            (wording["pressure_max_label"], record.pressure_max),
+            (wording["power_limit_label"], record.power_limit),
         ]
     return [(label, value) for label, value in requirements if value]
 
 
 def _quote_request_helper_details(record: QuoteRequest) -> list[tuple[str, str]]:
+    from backend.enquiry_wording import record_wording
+    wording = record_wording(record)
     if record.request_type != "unsure":
         return []
     context_json = getattr(record, "context_json", {}) or {}
@@ -7851,32 +8009,48 @@ def _quote_request_helper_details(record: QuoteRequest) -> list[tuple[str, str]]
     if not isinstance(details, dict):
         return []
     labels = {
-        "thing": "Looking for", "room_size": "Room or space size",
-        "three_phase": "Three-phase power", "constraints": "Constraints or preferences",
+        "thing": wording["helper_thing_label"], "room_size": wording["helper_room_size_label"],
+        "three_phase": wording["helper_three_phase_label"], "constraints": wording["helper_constraints_label"],
     }
-    return [(label, _quote_request_clean(details.get(key), 300)) for key, label in labels.items() if _quote_request_clean(details.get(key), 300)]
+    return [(label, wording.get({"yes": "helper_yes", "no": "helper_no", "not-sure": "helper_not_sure"}.get(details.get(key)), details.get(key)) if key == "three_phase" else _quote_request_clean(details.get(key), 300)) for key, label in labels.items() if _quote_request_clean(details.get(key), 300)]
+
+
+def _quote_request_product_details(record: QuoteRequest) -> list[tuple[str, str]]:
+    context = getattr(record, "context_json", {}) or {}
+    if not isinstance(context, dict):
+        return []
+    rows = []
+    for label, key, field in (("Series", "series", "name"), ("Model", "product", "model")):
+        item = context.get(key)
+        value = _quote_request_clean(item.get(field), 200) if isinstance(item, dict) else ""
+        if value:
+            rows.append((label, value))
+    return rows
 
 
 def _quote_request_body(record: QuoteRequest) -> str:
+    from backend.enquiry_wording import record_wording
+    wording = record_wording(record)
     attributes = record.attributes if isinstance(record.attributes, list) else []
-    attribute_labels = [QUOTE_REQUEST_ATTRIBUTE_LABELS.get(str(attribute), str(attribute)) for attribute in attributes if str(attribute).strip()]
+    attribute_labels = [wording.get(f"{attribute}_attribute_label", str(attribute)) for attribute in attributes if str(attribute).strip()]
     lines = [
         "Vent-Tech quote request",
         "",
         f"Status: {record.status}",
-        f"Request type: {QUOTE_REQUEST_REQUEST_TYPE_LABELS.get(record.request_type or '', 'Quote request')}",
-        f"Name: {record.name}",
-        f"Company: {record.company or 'Not provided'}",
-        f"Email: {record.email}",
-        f"Phone: {record.phone or 'Not provided'}",
-        f"Selected stream: {QUOTE_REQUEST_REQUEST_TYPE_LABELS.get(record.request_type or '', 'Quote request')}",
-        f"Desired attributes: {', '.join(attribute_labels) if attribute_labels else 'Not specified'}",
+        f"Request type: {wording.get(f'{record.request_type}_title', 'Quote request')}",
+        f"{wording['name_label']}: {record.name}",
+        f"{wording['company_label']}: {record.company or 'Not provided'}",
+        f"{wording['email_label']}: {record.email}",
+        f"{wording['phone_label']}: {record.phone or 'Not provided'}",
+        f"Selected stream: {wording.get(f'{record.request_type}_title', 'Quote request')}",
+        f"{wording['attributes_heading']}: {', '.join(attribute_labels) if attribute_labels else 'Not specified'}",
         f"Current page: {record.page_url or 'Not provided'}",
         f"Page card: {(record.page_card_title or 'Not provided')} - {(record.page_card_summary or 'Not provided')}",
         f"Page type: {record.page_type or 'Not provided'}",
         f"Verification: {record.verification_provider} / {record.verification_status}",
         f"Email status: {record.email_status}",
     ]
+    lines.extend(f"{label}: {value}" for label, value in _quote_request_product_details(record))
     context_json = getattr(record, "context_json", {}) or {}
     workflow_context = context_json.get("enquiry_workflow") if isinstance(context_json, dict) else {}
     performance_target = workflow_context.get("performance_target") if isinstance(workflow_context, dict) else {}
@@ -7884,8 +8058,8 @@ def _quote_request_body(record: QuoteRequest) -> str:
         lines.extend([
             "",
             "Captured performance targets:",
-            f"Airflow target: {performance_target.get('airflow') or 'Not captured'}",
-            f"Pressure target: {performance_target.get('pressure') or 'Not captured'}",
+            f"{wording['airflow_context_label'] if context_json.get('enquiry_wording') else 'Airflow target'}: {performance_target.get('airflow') or 'Not captured'}",
+            f"{wording['pressure_context_label'] if context_json.get('enquiry_wording') else 'Pressure target'}: {performance_target.get('pressure') or 'Not captured'}",
         ])
     tailored_requirements = _quote_request_tailored_requirements(record)
     if tailored_requirements:
@@ -7894,11 +8068,12 @@ def _quote_request_body(record: QuoteRequest) -> str:
     if helper_details:
         lines.extend(["", "Help me choose details:", *[f"{label}: {value}" for label, value in helper_details]])
     if record.short_notes:
-        lines.extend(["", f"Additional notes: {_quote_request_clean_multiline(record.short_notes, 300)}"])
+        lines.extend(["", f"{wording['notes_label']}: {_quote_request_clean_multiline(record.short_notes, 300)}"])
     if record.details:
         lines.extend(["", "Details:", _quote_request_clean_multiline(record.details, 4000)])
-    if record.context_json:
-        lines.extend(["", "Context:", json.dumps(record.context_json, ensure_ascii=False, indent=2)])
+    display_context = {key: value for key, value in (record.context_json or {}).items() if key != "enquiry_wording"}
+    if display_context:
+        lines.extend(["", "Context:", json.dumps(display_context, ensure_ascii=False, indent=2)])
     return "\n".join(lines)
 
 
@@ -7908,19 +8083,22 @@ def _quote_request_acknowledgement_subject(record: QuoteRequest) -> str:
 
 def _quote_request_acknowledgement_body(record: QuoteRequest) -> str:
     """Give the customer a useful receipt without exposing internal metadata."""
+    from backend.enquiry_wording import record_wording
+    wording = record_wording(record)
     attributes = record.attributes if isinstance(record.attributes, list) else []
-    attribute_labels = [QUOTE_REQUEST_ATTRIBUTE_LABELS.get(str(item), str(item)) for item in attributes if str(item).strip()]
+    attribute_labels = [wording.get(f"{item}_attribute_label", str(item)) for item in attributes if str(item).strip()]
     lines = [
         f"Hi {record.name},",
         "",
         "Thanks for your enquiry. A member of the Vent-Tech team will be in touch.",
         "",
         "Here is a copy of what you sent:",
-        f"Selected stream: {QUOTE_REQUEST_REQUEST_TYPE_LABELS.get(record.request_type or '', 'Enquiry')}",
-        f"Company: {record.company or 'Not provided'}",
-        f"Phone: {record.phone or 'Not provided'}",
-        f"Desired attributes: {', '.join(attribute_labels) if attribute_labels else 'Not specified'}",
+        f"Selected stream: {wording.get(f'{record.request_type}_title', 'Enquiry')}",
+        f"{wording['company_label']}: {record.company or 'Not provided'}",
+        f"{wording['phone_label']}: {record.phone or 'Not provided'}",
+        f"{wording['attributes_heading']}: {', '.join(attribute_labels) if attribute_labels else 'Not specified'}",
     ]
+    lines.extend(f"{label}: {value}" for label, value in _quote_request_product_details(record))
     tailored_requirements = _quote_request_tailored_requirements(record)
     if tailored_requirements:
         lines.extend(["", "Tailored product requirements:", *[f"{label}: {value}" for label, value in tailored_requirements]])
@@ -7928,7 +8106,7 @@ def _quote_request_acknowledgement_body(record: QuoteRequest) -> str:
     if helper_details:
         lines.extend(["", "Help me choose details:", *[f"{label}: {value}" for label, value in helper_details]])
     if record.short_notes:
-        lines.extend(["", f"Additional notes: {_quote_request_clean_multiline(record.short_notes, 300)}"])
+        lines.extend(["", f"{wording['notes_label']}: {_quote_request_clean_multiline(record.short_notes, 300)}"])
     if record.details:
         lines.extend(["", "Details:", _quote_request_clean_multiline(record.details, 4000)])
     lines.extend(["", "Vent-Tech team"])
@@ -7937,25 +8115,27 @@ def _quote_request_acknowledgement_body(record: QuoteRequest) -> str:
 
 def _quote_request_email_html(record: QuoteRequest, *, acknowledgement: bool = False, graph_content_id: str | None = None) -> str:
     """Create a compact, email-client-safe HTML version of an enquiry receipt."""
+    from backend.enquiry_wording import record_wording
+    wording = record_wording(record)
     attributes = record.attributes if isinstance(record.attributes, list) else []
-    attribute_labels = [QUOTE_REQUEST_ATTRIBUTE_LABELS.get(str(item), str(item)) for item in attributes if str(item).strip()]
+    attribute_labels = [wording.get(f"{item}_attribute_label", str(item)) for item in attributes if str(item).strip()]
     context_json = getattr(record, "context_json", {}) or {}
     workflow_context = context_json.get("enquiry_workflow") if isinstance(context_json, dict) else {}
     performance_target = workflow_context.get("performance_target") if isinstance(workflow_context, dict) else {}
     enquiry_rows = [
-        ("Enquiry type", QUOTE_REQUEST_REQUEST_TYPE_LABELS.get(record.request_type or "", "Enquiry")),
+        (wording["summary_enquiry_label"], wording.get(f"{record.request_type}_title", "Enquiry")),
     ]
     customer_rows = [
-        ("Name", record.name),
-        ("Company", record.company),
-        ("Email", record.email),
-        ("Phone", record.phone),
+        (wording["name_label"], record.name),
+        (wording["company_label"], record.company),
+        (wording["email_label"], record.email),
+        (wording["phone_label"], record.phone),
     ]
-    requirements_rows = [
-        ("Desired attributes", ", ".join(attribute_labels) if attribute_labels else None),
+    requirements_rows = _quote_request_product_details(record) + [
+        (wording["attributes_heading"], ", ".join(attribute_labels) if attribute_labels else None),
     ]
     if isinstance(performance_target, dict):
-        requirements_rows.extend([("Airflow target", performance_target.get("airflow")), ("Pressure target", performance_target.get("pressure"))])
+        requirements_rows.extend([(wording["airflow_context_label"], performance_target.get("airflow")), (wording["pressure_context_label"], performance_target.get("pressure"))])
     requirements_rows.extend(_quote_request_tailored_requirements(record))
     requirements_rows.extend(_quote_request_helper_details(record))
     if not acknowledgement:
@@ -7975,7 +8155,7 @@ def _quote_request_email_html(record: QuoteRequest, *, acknowledgement: bool = F
     ])
     notes = _quote_request_clean_multiline(record.short_notes or record.details)
     notes_content_html = html.escape(notes).replace("\n", "<br>")
-    notes_html = f'<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border-collapse:collapse"><tr><td height="24" style="height:24px;line-height:24px;font-size:1px">&nbsp;</td></tr><tr><td style="padding:18px 20px;background:#edf7f8;border-left:4px solid #126e82"><h2 style="font-size:15px;margin:0 0 8px;color:#126e82">Customer notes</h2><div style="color:#172b3a;line-height:1.55">{notes_content_html}</div></td></tr></table>' if notes else ""
+    notes_html = f'<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border-collapse:collapse"><tr><td height="24" style="height:24px;line-height:24px;font-size:1px">&nbsp;</td></tr><tr><td style="padding:18px 20px;background:#edf7f8;border-left:4px solid #126e82"><h2 style="font-size:15px;margin:0 0 8px;color:#126e82">{html.escape(wording["notes_label"])}</h2><div style="color:#172b3a;line-height:1.55">{notes_content_html}</div></td></tr></table>' if notes else ""
     graph_html = f'<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border-collapse:collapse"><tr><td height="22" style="height:22px;line-height:22px;font-size:1px">&nbsp;</td></tr><tr><td><h2 style="font-size:15px;margin:0 0 10px;color:#172b3a">Submitted performance graph</h2><img src="cid:{html.escape(graph_content_id)}" alt="Submitted performance graph with selected duty point" style="display:block;width:100%;height:auto;border:1px solid #d9e1e7;border-radius:6px"></td></tr></table>' if graph_content_id else ""
     heading = "We received your enquiry" if acknowledgement else "New customer enquiry"
     intro = f"Thanks, {html.escape(record.name)}. A member of the Vent-Tech team will be in touch." if acknowledgement else "A new enquiry has been submitted through the Vent-Tech website."
@@ -8038,7 +8218,7 @@ def _send_quote_request_email_with_connection_retry(send_operation) -> bool:
         try:
             return send_operation()
         except SMTPDiagnosticError as exc:
-            if attempt or exc.stage != "connection":
+            if attempt or exc.stage not in {"connection", "greeting", "ehlo"}:
                 raise
             logger.warning("SMTP connection failed before delivery; retrying once (%s)", exc.code)
             time.sleep(1)
@@ -8076,59 +8256,26 @@ def _quote_request_graph_image_path(record: QuoteRequest) -> Path | None:
     return path if path.is_file() else None
 
 
-def _deliver_quote_request_emails(record_id: int) -> None:
-    """Deliver mail after the enquiry is safely stored; never delay the customer response."""
-    db = SessionLocal()
-    try:
-        record = db.get(QuoteRequest, record_id)
-        if not record:
-            return
-        recipient_emails = _quote_request_recipient_emails_from_settings(db)
-        smtp_config, _ = _smtp_config_from_settings(db)
-        # Only quote-this-item enquiries have a graph screenshot. Give its
-        # browser upload a brief opportunity to finish after the response.
-        if record.request_type == "standard":
-            for _ in range(16):
-                db.refresh(record)
-                if _quote_request_graph_image_path(record):
-                    break
-                time.sleep(0.25)
-        graph_path = _quote_request_graph_image_path(record)
-        record._graph_image_data_url = f"data:image/png;base64,{base64.b64encode(graph_path.read_bytes()).decode('ascii')}" if graph_path else ""
-        if not smtp_config.is_configured:
-            record.email_status = "not_configured"
-            record.email_error = "SMTP is not configured."
-            record.acknowledgement_email_status = "not_configured"
-            record.acknowledgement_email_error = "SMTP is not configured."
-        else:
-            try:
-                if not _send_quote_request_email_with_connection_retry(lambda: _send_quote_request_email(record, recipient_emails, smtp_config)):
-                    raise RuntimeError("Internal notification was not sent.")
-                record.email_status = "sent"
-                record.email_error = None
-                try:
-                    if _send_quote_request_email_with_connection_retry(lambda: _send_quote_request_acknowledgement(record, smtp_config)):
-                        record.acknowledgement_email_status = "sent"
-                        record.acknowledgement_email_error = None
-                    else:
-                        record.acknowledgement_email_status = "not_configured"
-                        record.acknowledgement_email_error = "SMTP is not configured."
-                except Exception as exc:
-                    record.acknowledgement_email_status = "failed"
-                    record.acknowledgement_email_error = str(exc)
-                    logger.exception("Quote request acknowledgement delivery failed")
-            except Exception as exc:
-                record.email_status = "failed"
-                record.email_error = str(exc)
-                record.acknowledgement_email_status = "skipped"
-                record.acknowledgement_email_error = "Internal notification failed, so no acknowledgement was sent."
-                logger.exception("Quote request email delivery failed")
-        db.commit()
-    except Exception:
-        db.rollback()
-        logger.exception("Unable to update quote request email delivery status")
-    finally:
-        db.close()
+def _deliver_quote_request_email(db, record, operation):
+    """Deliver one outbox operation; each email has its own durable result."""
+    smtp_config, _ = _smtp_config_from_settings(db)
+    if not smtp_config.is_configured:
+        return False
+    if record.request_type == "standard":
+        for _ in range(16):
+            db.refresh(record)
+            if _quote_request_graph_image_path(record):
+                break
+            time.sleep(0.25)
+    graph_path = _quote_request_graph_image_path(record)
+    record._graph_image_data_url = f"data:image/png;base64,{base64.b64encode(graph_path.read_bytes()).decode('ascii')}" if graph_path else ""
+    if operation == "team":
+        recipients = _quote_request_recipient_emails_from_settings(db)
+        return _send_quote_request_email_with_connection_retry(lambda: _send_quote_request_email(record, recipients, smtp_config))
+    return _send_quote_request_email_with_connection_retry(lambda: _send_quote_request_acknowledgement(record, smtp_config))
+
+
+mail_outbox_worker = MailOutboxWorker(engine, _deliver_quote_request_email)
 
 
 def _normalise_quote_request_payload(payload: QuoteRequestCreate) -> dict:
@@ -8149,7 +8296,7 @@ def _normalise_quote_request_payload(payload: QuoteRequestCreate) -> dict:
         "product": payload.product or {},
     }
     if isinstance(payload.page_context, dict):
-        context_json.update({key: value for key, value in payload.page_context.items() if key != "tailored_requirements" and value not in (None, "")})
+        context_json.update({key: value for key, value in payload.page_context.items() if key not in {"tailored_requirements", "enquiry_wording", "wording_token"} and value not in (None, "")})
         workflow = payload.page_context.get("enquiry_workflow")
         if isinstance(workflow, dict):
             configured_fields = workflow.get("context_fields") if isinstance(workflow.get("context_fields"), dict) else {}
@@ -8225,6 +8372,110 @@ bulk_import_router.add_api_route(
     dependencies=[Depends(get_current_user)],
     summary="Import workbook sheets and image assets",
 )
+
+
+@bulk_import_router.post(
+    "/api/bulk-import/jobs", response_model=MaintenanceJobResponse, status_code=202,
+    dependencies=[Depends(get_current_user)], summary="Start a workbook analysis or import",
+)
+def start_bulk_import_job(
+    dry_run: bool = False,
+    downsample_imported_curves: bool = False,
+    downsample_point_count: int = 5,
+    auto_scale_overlays: bool = False,
+    manifest_json: str | None = Form(None),
+    files: list[UploadFile] = File(...),
+    db: Session = Depends(get_db),
+):
+    # Authentication has completed; do not hold its connection during upload staging.
+    db.close()
+    if not files:
+        raise HTTPException(status_code=400, detail="Please upload at least one workbook, CSV, or image file.")
+    staging_dir = Path(tempfile.mkdtemp(prefix="bulk-import-"))
+    staged = []
+    try:
+        for index, upload in enumerate(files):
+            target = staging_dir / str(index)
+            upload.file.seek(0)
+            with target.open("wb") as output:
+                shutil.copyfileobj(upload.file, output, length=1024 * 1024)
+            staged.append((upload.filename or "", target))
+
+        def work(progress):
+            try:
+                progress("Reading workbook sheets")
+                with ExitStack() as stack:
+                    uploads = [UploadFile(filename=name, file=stack.enter_context(path.open("rb"))) for name, path in staged]
+                    tables, images, metadata = bulk_import_sources_from_uploads(uploads, manifest_json)
+                if not tables and not images:
+                    raise ValueError("No supported workbook, CSV, or image files were provided.")
+                with SessionLocal() as worker_db:
+                    worker_db.info["bulk_import_deferred_series"] = {}
+                    report = bulk_import_process_payloads(
+                        worker_db, tables, images, metadata, dry_run,
+                        default_downsample_imported_curves=downsample_imported_curves,
+                        default_downsample_point_count=downsample_point_count,
+                        default_auto_scale_overlays=auto_scale_overlays,
+                        progress=progress,
+                    )
+                return save_bulk_import_report(report)
+            finally:
+                shutil.rmtree(staging_dir, ignore_errors=True)
+
+        job = start_maintenance_job("bulk_workbook_analysis" if dry_run else "bulk_workbook_import", work)
+        return serialize_maintenance_job(job)
+    except BaseException:
+        shutil.rmtree(staging_dir, ignore_errors=True)
+        raise
+
+
+@bulk_import_router.get(
+    "/api/bulk-import/reports/{report_id}", response_model=BulkImportResponse,
+    dependencies=[Depends(get_current_user)], summary="Read a completed workbook report",
+)
+def get_bulk_import_report(report_id: str):
+    if not re.fullmatch(r"[0-9a-f]{32}", report_id):
+        raise HTTPException(status_code=404, detail="Workbook report not found.")
+    path = IMPORTS_DIR / "reports" / f"{report_id}.json"
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail="Workbook report not found.")
+    return BulkImportResponse.model_validate_json(path.read_text(encoding="utf-8"))
+
+
+def save_bulk_import_report(report):
+    report_id = uuid4().hex
+    report_dir = IMPORTS_DIR / "reports"
+    report_dir.mkdir(parents=True, exist_ok=True)
+    atomic_write(report_dir / f"{report_id}.json", report.model_dump_json().encode("utf-8"))
+    return {
+        "result_message": "Workbook analysis complete." if report.dry_run else "Import processing finished. Review the report for errors and any pending graph updates.",
+        "result_download_url": f"/api/bulk-import/reports/{report_id}",
+    }
+
+
+@bulk_import_router.post(
+    "/api/bulk-import/reports/{report_id}/retry-finalization",
+    response_model=MaintenanceJobResponse, status_code=202,
+    dependencies=[Depends(get_current_user)], summary="Retry failed graph/image updates without re-importing data",
+)
+def retry_bulk_import_finalization(report_id: str, db: Session = Depends(get_db)):
+    db.close()
+    original = get_bulk_import_report(report_id)
+    if original.dry_run or not original.finalization_failures:
+        raise HTTPException(status_code=400, detail="This report has no failed graph/image updates to retry.")
+
+    def work(progress):
+        report = original.model_copy(deep=True)
+        report.finalization_failures = []
+        report.warnings = [warning for warning in report.warnings if not warning.startswith("Product data was saved, but some graph/image updates failed.")]
+        products, series = {}, {}
+        for failure in original.finalization_failures:
+            (products if failure["kind"] == "product" else series)[int(failure["id"])] = None
+        with SessionLocal() as worker_db:
+            bulk_import_finalize(worker_db, report, products, series, progress)
+        return save_bulk_import_report(report)
+
+    return serialize_maintenance_job(start_maintenance_job("bulk_workbook_retry", work))
 
 
 def active_admin_count(db: Session) -> int:
@@ -8305,7 +8556,7 @@ def get_setup_log_entries_after_id(after_id: int) -> list[SetupLogEntryResponse]
 
 
 def setup_log_sse_payload(entry: SetupLogEntryResponse) -> str:
-    return f"event: log\ndata: {entry.model_dump_json()}\n\n"
+    return f"id: {entry.id}\nevent: log\ndata: {entry.model_dump_json()}\n\n"
 
 
 def parse_public_access_log_entry(entry: SetupLogEntryResponse) -> PublicAccessLogEntryResponse | None:
@@ -8468,14 +8719,19 @@ def create_maintenance_job(job_type: str) -> dict:
         "completed_at": None,
     }
     with MAINTENANCE_JOBS_LOCK:
-        if job_type in REGENERATION_JOB_TYPES:
+        exclusive_types = (
+            REGENERATION_JOB_TYPES if job_type in REGENERATION_JOB_TYPES
+            else {"bulk_workbook_analysis", "bulk_workbook_import", "bulk_workbook_retry"}
+            if job_type in {"bulk_workbook_analysis", "bulk_workbook_import", "bulk_workbook_retry"} else set()
+        )
+        if exclusive_types:
             with SessionLocal() as db:
                 active = db.query(MaintenanceJob).filter(
-                    MaintenanceJob.job_type.in_(REGENERATION_JOB_TYPES),
+                    MaintenanceJob.job_type.in_(exclusive_types),
                     MaintenanceJob.status.in_(["queued", "running"]),
                 ).first()
                 if active:
-                    raise HTTPException(status_code=409, detail="Another regeneration job is already in progress.")
+                    raise HTTPException(status_code=409, detail="Another workbook job is already in progress." if job_type.startswith("bulk_workbook_") else "Another regeneration job is already in progress.")
                 db.add(MaintenanceJob(**job))
                 db.commit()
         else:
@@ -9012,14 +9268,14 @@ def _cms_navigation_items(db: Session) -> list[dict]:
             configured_slugs.add(slug)
             action = _validate_action(entry.get("action") or {"type": "page", "target": f"/{slug}"})
             default_nav, default_footer = _default_cms_visibility(slug)
-            items.append({"id": slug, "slug": slug, "label": str(entry.get("label") or page.label), "status": page.status, "href": f"/{slug}", "action": action, "show_in_nav": bool(entry.get("show_in_nav", default_nav)), "show_in_footer": bool(entry.get("show_in_footer", default_footer))})
+            items.append({"id": slug, "slug": slug, "label": str(entry.get("label") or page.label), "status": page.status, "is_live": page.published_at is not None or page.status == "published", "href": f"/{slug}", "action": action, "show_in_nav": bool(entry.get("show_in_nav", default_nav)), "show_in_footer": bool(entry.get("show_in_footer", default_footer))})
         elif not slug and entry.get("label") and entry.get("action"):
             action = _validate_action(entry.get("action"))
             items.append({"id": str(entry.get("id") or f"custom-{index + 1}"), "slug": "", "label": str(entry["label"]), "status": "custom", "href": action.get("target") if action and action.get("type") == "page" else "", "action": action, "show_in_nav": bool(entry.get("show_in_nav", True)), "show_in_footer": bool(entry.get("show_in_footer", False))})
     for slug, page in pages.items():
         if slug not in configured_slugs:
             show_in_nav, show_in_footer = _default_cms_visibility(slug)
-            items.append({"id": slug, "slug": slug, "label": page.label, "status": page.status, "href": f"/{slug}", "action": {"type": "page", "target": f"/{slug}"}, "show_in_nav": show_in_nav, "show_in_footer": show_in_footer})
+            items.append({"id": slug, "slug": slug, "label": page.label, "status": page.status, "is_live": page.published_at is not None or page.status == "published", "href": f"/{slug}", "action": {"type": "page", "target": f"/{slug}"}, "show_in_nav": show_in_nav, "show_in_footer": show_in_footer})
     return items
 
 
@@ -9067,7 +9323,7 @@ def update_cms_navigation(body: CmsNavigationUpdateRequest, db: Session = Depend
 
 @app.get("/api/public/site-navigation", tags=["Public"])
 def get_public_site_navigation(db: Session = Depends(get_db)):
-    return [item for item in _cms_navigation_items(db) if (item.get("status") == "custom" or (item.get("status") == "published" and item.get("slug"))) and (item.get("show_in_nav") or item.get("show_in_footer"))]
+    return [item for item in _cms_navigation_items(db) if (item.get("status") == "custom" or (item.get("is_live") and item.get("slug"))) and (item.get("show_in_nav") or item.get("show_in_footer"))]
 
 
 @app.put("/api/cms/pages/{slug}", response_model=SitePageResponse, dependencies=[Depends(require_admin_user)], tags=["CMS"])
@@ -9077,11 +9333,13 @@ def update_site_page(slug: str, body: SitePageUpdateRequest, db: Session = Depen
         raise HTTPException(status_code=404, detail="CMS page not found.")
     if page.slug in PROTECTED_SITE_PAGE_SLUGS:
         raise HTTPException(status_code=403, detail="The Enquiries modal is managed in application code, not the CMS.")
+    if page.status == "published" and page.published_at is None:
+        page.published_at = page.updated_at or backend_now()
     page.draft_content = _validate_site_page_content(page, body.content)
     page.draft_seo = body.seo or {}
     if body.layout is not None:
         page.draft_layout = _validate_site_page_layout(body.layout)
-    page.status = "draft" if page.draft_content != (page.published_content or {}) or page.draft_seo != (page.published_seo or {}) or page.draft_layout != page.published_layout else "published"
+    page.status = "draft" if page.draft_content != (page.published_content or {}) or page.draft_seo != (page.published_seo or {}) or page.draft_layout != _validate_site_page_layout(page.published_layout) or page.published_at is None else "published"
     db.commit()
     db.refresh(page)
     return _site_page_response(page)
@@ -9095,12 +9353,41 @@ def publish_site_page(slug: str, db: Session = Depends(get_db)):
     if page.slug in PROTECTED_SITE_PAGE_SLUGS:
         raise HTTPException(status_code=403, detail="The Enquiries modal is managed in application code, not the CMS.")
     page.draft_content = _validate_site_page_content(page, page.draft_content or {})
-    page.draft_layout = _validate_site_page_layout(page.draft_layout or [])
+    page.draft_layout = _validate_site_page_layout(_marketing_layout_fallback(page.slug, page.draft_content, page.draft_layout))
     page.published_content = page.draft_content or {}
     page.published_layout = page.draft_layout
     page.published_seo = page.draft_seo or {}
     page.status = "published"
     page.published_at = backend_now()
+    db.commit()
+    db.refresh(page)
+    return _site_page_response(page)
+
+
+@app.get("/api/cms/preview-media/{file_name}", dependencies=[Depends(require_admin_user)], tags=["CMS"])
+def cms_preview_media(file_name: str):
+    from backend.cms_preview import PUBLIC_APP
+    path = PUBLIC_APP / "static/media" / Path(file_name).name
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail="Image not found.")
+    return FileResponse(path)
+
+
+@app.post("/api/cms/preview", dependencies=[Depends(require_admin_user)], tags=["CMS"])
+def preview_cms_page(body: SitePageUpdateRequest):
+    from backend.cms_preview import render_preview
+    return {"html": render_preview(_validate_site_page_layout(body.layout or []))}
+
+
+@app.post("/api/cms/pages/{slug}/unpublish", response_model=SitePageResponse, dependencies=[Depends(require_admin_user)], tags=["CMS"])
+def unpublish_site_page(slug: str, db: Session = Depends(get_db)):
+    page = db.query(SitePage).filter(SitePage.slug == slug).first()
+    if page is None:
+        raise HTTPException(status_code=404, detail="CMS page not found.")
+    if page.slug in PROTECTED_SITE_PAGE_SLUGS:
+        raise HTTPException(status_code=403, detail="This component is managed in application code.")
+    page.status = "draft"
+    page.published_at = None
     db.commit()
     db.refresh(page)
     return _site_page_response(page)
@@ -9125,15 +9412,22 @@ def get_public_site_page(slug: str, db: Session = Depends(get_db)):
         raise HTTPException(status_code=404, detail="Site page not found.")
     # A page can be entirely layout-driven (for example Terms & Conditions),
     # so an empty JSON content object does not mean it is unpublished.
-    if page.status != "published":
+    if page.published_at is None and page.status != "published":
         raise HTTPException(status_code=404, detail="Site page not found.")
     layout = _marketing_layout_fallback(page.slug, page.published_content or {}, page.published_layout)
     return {"slug": page.slug, "label": page.label, "content_type": page.content_type, "content": page.published_content or {}, "seo": page.published_seo or {}, "layout": _validate_site_page_layout(layout) if layout is not None else None}
 
 
+def _site_asset_response(asset: SiteAsset, used_by: list[str]) -> dict:
+    return {"id": asset.id, "original_file_name": asset.original_file_name,
+            "file_name": asset.file_name, "mime_type": asset.mime_type,
+            "file_size_bytes": asset.file_size_bytes, "created_at": asset.created_at,
+            "used_by": used_by, "url": f"/api/public/cms-media/{asset.file_name}"}
+
+
 @app.get("/api/cms/assets", response_model=list[SiteAssetResponse], dependencies=[Depends(require_admin_user)], tags=["CMS"])
 def list_site_assets(db: Session = Depends(get_db)):
-    return [{**SiteAssetResponse.model_validate(asset).model_dump(), "used_by": _site_asset_usage(db, asset), "url": f"/api/public/cms-media/{asset.file_name}"} for asset in db.query(SiteAsset).order_by(SiteAsset.created_at.desc()).all()]
+    return [_site_asset_response(asset, _site_asset_usage(db, asset)) for asset in db.query(SiteAsset).order_by(SiteAsset.created_at.desc()).all()]
 
 
 @app.post("/api/cms/assets", response_model=SiteAssetResponse, dependencies=[Depends(require_admin_user)], tags=["CMS"])
@@ -9153,7 +9447,7 @@ async def upload_site_asset(file: UploadFile = File(...), db: Session = Depends(
     db.add(asset)
     db.commit()
     db.refresh(asset)
-    return {**SiteAssetResponse.model_validate(asset).model_dump(), "used_by": [], "url": f"/api/public/cms-media/{asset.file_name}"}
+    return _site_asset_response(asset, [])
 
 
 @app.delete("/api/cms/assets/{file_name}", dependencies=[Depends(require_admin_user)], tags=["CMS"])
@@ -9262,8 +9556,14 @@ def startup():
         )
     if not configuration["sanitizer"]["full_protection"]:
         logger.warning("Bleach is unavailable; the built-in fallback sanitizer is active. Install backend/requirements.txt for full sanitization.")
+    mail_outbox_worker.start()
     logger.info("Application startup complete")
     logger.info("=" * 60)
+
+
+@app.on_event("shutdown")
+def stop_mail_outbox():
+    mail_outbox_worker.stop()
 
 
 @app.middleware("http")
@@ -9683,7 +9983,7 @@ def update_product_type(product_type_id: int, body: ProductTypeUpdate, db: Sessi
 
     if pdf_series_order_changed:
         remove_product_type_pdf_files(product_type)
-        remove_all_product_types_pdf_files()
+        invalidate_all_product_types_pdf()
 
     db.commit()
     db.refresh(product_type)
@@ -10337,6 +10637,7 @@ def create_series(body: SeriesCreate, db: Session = Depends(get_db)):
         online_template_id = series_template_id
 
     series = Series(
+        share_primary_image=body.share_primary_image,
         product_type_id=product_type.id,
         name=name,
         description1_html=sanitize_rich_text(body.description1_html),
@@ -10359,10 +10660,11 @@ def create_series(body: SeriesCreate, db: Session = Depends(get_db)):
     db.add(series)
     db.flush()
     ensure_series_tab_color(db, series)
-    db.commit()
+    bulk_import_commit(db)
     db.refresh(series)
     assign_series_product_counts([series], load_series_product_counts(db, [series.id]))
-    notify_public_catalogue_cache_refresh()
+    if "bulk_import_deferred_series" not in db.info:
+        notify_public_catalogue_cache_refresh()
     return series
 
 
@@ -10415,6 +10717,15 @@ def update_series(series_id: int, body: SeriesUpdate, db: Session = Depends(get_
     if not series:
         raise HTTPException(status_code=404, detail="Series not found")
     updates = body.model_dump(exclude_unset=True)
+    if "share_primary_image" in updates:
+        series.share_primary_image = updates["share_primary_image"]
+    if "primary_product_image_id" in updates:
+        image_id = updates["primary_product_image_id"]
+        image = db.get(ProductImage, image_id) if image_id else None
+        if image_id and (not image or image.product.series_id != series.id):
+            raise HTTPException(400, "Choose an image from a product in this series.")
+        series.primary_product_image = image
+
     if "product_type_key" in updates:
         product_type = get_product_type_by_key(db, updates.pop("product_type_key"))
         series.product_type_id = product_type.id
@@ -10457,18 +10768,25 @@ def update_series(series_id: int, body: SeriesUpdate, db: Session = Depends(get_
     for product in series.products:
         product.series_name = series.name
     ensure_series_tab_color(db, series)
-    db.commit()
+    bulk_import_commit(db)
     db.refresh(series)
 
     # A series name/type change affects the graph payload and title for every
     # linked product. Refresh those product graph images, and the series graph
     # image when the series has graph-capable data.
-    for product in list(series.products):
-        sync_graph_image(product, list(product.rpm_lines), list(product.efficiency_points))
-    refresh_series_graph(series)
-    db.commit()
+    deferred_series = db.info.get("bulk_import_deferred_series")
+    if deferred_series is not None:
+        deferred_series[series.id] = series
+        deferred_products = db.info.setdefault("bulk_import_deferred_products", {})
+        deferred_products.update({product.id: product for product in series.products})
+    else:
+        for product in list(series.products):
+            sync_graph_image(product, list(product.rpm_lines), list(product.efficiency_points))
+        refresh_series_graph(series)
+    bulk_import_commit(db)
     assign_series_product_counts([series], load_series_product_counts(db, [series.id]))
-    notify_public_catalogue_cache_refresh()
+    if deferred_series is None:
+        notify_public_catalogue_cache_refresh()
     return series
 
 
@@ -10612,11 +10930,17 @@ def _serialize_quote_request(record: QuoteRequest) -> QuoteRequestResponse:
 
 
 @app.post("/api/quote-requests", response_model=QuoteRequestResponse, tags=["Public", "Enquiries"])
-async def create_quote_request(body: QuoteRequestCreate, request: Request, background_tasks: BackgroundTasks, db: Session = Depends(get_db)):
+async def create_quote_request(body: QuoteRequestCreate, request: Request, db: Session = Depends(get_db)):
     if body.website:
         raise HTTPException(status_code=400, detail="Enquiry request rejected.")
 
     record_data = _normalise_quote_request_payload(body)
+    from backend.enquiry_wording import DEFAULTS
+    wording = dict(DEFAULTS)
+    record_data["context_json"]["enquiry_wording"] = wording
+    if record_data["request_type"] == "tailored":
+        for key, requirement in record_data["context_json"].get("tailored_requirements", {}).items():
+            requirement["label"] = wording.get(f"{key}_label", requirement["label"])
     throttle_key = _quote_request_throttle_key(body, request)
     _quote_request_check_throttle(throttle_key)
     record = QuoteRequest(
@@ -10636,9 +10960,9 @@ async def create_quote_request(body: QuoteRequestCreate, request: Request, backg
     db.add(record)
     db.flush()
 
+    enqueue_enquiry_emails(db, record)
     db.commit()
     db.refresh(record)
-    background_tasks.add_task(_deliver_quote_request_emails, record.id)
     logger.info(
         "Stored quote request %s for %s (%s)",
         record.id,
@@ -10730,7 +11054,7 @@ def clear_smtp_settings(db: Session = Depends(get_db)):
 async def test_smtp_settings(body: SMTPTestRequest, db: Session = Depends(get_db)):
     correlation_id = uuid4().hex[:12]
     smtp_config, source = _smtp_config_from_settings(db)
-    operation = "delivery" if body.recipient_email else "connection"
+    operation = body.operation
     logger.info(
         "SMTP test started correlation_id=%s operation=%s source=%s host=%s port=%s security=%s",
         correlation_id,
@@ -10741,10 +11065,7 @@ async def test_smtp_settings(body: SMTPTestRequest, db: Session = Depends(get_db
         smtp_config.security_mode,
     )
 
-    recipient_email = _quote_request_clean(body.recipient_email, 160) if body.recipient_email else ""
-    if body.recipient_email and (not recipient_email or "@" not in recipient_email):
-        raise HTTPException(status_code=400, detail="Enter a valid recipient email address.")
-
+    recipient_email = body.recipient_email or ""
     try:
         if not smtp_config.is_configured:
             return SMTPTestResponse(
@@ -10756,7 +11077,7 @@ async def test_smtp_settings(body: SMTPTestRequest, db: Session = Depends(get_db
                 correlation_id=correlation_id,
             )
         if recipient_email:
-            await asyncio.to_thread(
+            accepted = await asyncio.to_thread(
                 send_email,
                 recipient_email,
                 "Vent-Tech SMTP test",
@@ -10764,14 +11085,16 @@ async def test_smtp_settings(body: SMTPTestRequest, db: Session = Depends(get_db
                 "If you received this message, SMTP delivery is working.",
                 config=smtp_config,
             )
+            if not accepted:
+                raise SMTPDiagnosticError("configuration", "smtp_not_configured", "SMTP is not configured; no test email was sent.")
             stage = "message_submission"
             code = "smtp_delivery_succeeded"
-            message = "SMTP connection and test email delivery succeeded."
+            message = "The SMTP server accepted the test email for delivery. Check the recipient’s inbox and spam folder; receipt is not confirmed by this test."
         else:
             await asyncio.to_thread(smtp_connection_test, smtp_config)
             stage = "connection"
             code = "smtp_connection_succeeded"
-            message = "SMTP connection, security negotiation, and authentication succeeded."
+            message = "Connection and security checks succeeded. " + ("Sign-in succeeded. " if smtp_config.username else "No sign-in is configured. ") + "No email was sent."
     except SMTPDiagnosticError as exc:
         logger.warning(
             "SMTP test failed correlation_id=%s operation=%s stage=%s code=%s detail=%s",
@@ -11532,16 +11855,17 @@ def create_product(body: ProductCreate, db: Session = Depends(get_db)):
             )
         )
 
-    db.commit()
+    bulk_import_commit(db)
     db.refresh(product)
     if product.product_type_key == "fan":
         product.fan_acoustic_table = fan_acoustic_table
-        db.commit()
+        bulk_import_commit(db)
         db.refresh(product)
     refresh_graph_for_product(db, product)
-    db.commit()
+    bulk_import_commit(db)
     db.refresh(product)
-    notify_public_catalogue_cache_refresh()
+    if "bulk_import_deferred_series" not in db.info:
+        notify_public_catalogue_cache_refresh()
     return product
 
 
@@ -11563,6 +11887,7 @@ def duplicate_product(product_id: int, db: Session = Depends(get_db)):
         raise HTTPException(status_code=404, detail="Product not found.")
     model = duplicate_name(db, Product, Product.model, source.model)
     copied = Product(
+        override_series_image=source.override_series_image,
         product_type_id=source.product_type_id, series_id=source.series_id,
         series_name=source.series.name if source.series else source.series_name,
         model=model, template_id=source.template_id, printed_template_id=source.printed_template_id,
@@ -11700,18 +12025,24 @@ def update_product(product_id: int, body: ProductUpdate, db: Session = Depends(g
             product.fan_acoustic_table = None
     else:
         product.fan_acoustic_table = None
-    sync_product_image_files(product)
-    db.commit()
+    if "bulk_import_deferred_series" not in db.info:
+        sync_product_image_files(product)
+    bulk_import_commit(db)
     db.refresh(product)
     # Product metadata (including the series name, graph mode, and graph
     # styling) is part of the rendered graph payload, so every product save
     # must refresh the stored graph image rather than only graph-style saves.
     refresh_graph_for_product(db, product)
     if previous_series is not None and previous_series is not product.series:
-        refresh_series_graph(previous_series)
-    db.commit()
+        deferred_series = db.info.get("bulk_import_deferred_series")
+        if deferred_series is not None:
+            deferred_series[previous_series.id] = previous_series
+        else:
+            refresh_series_graph(previous_series)
+    bulk_import_commit(db)
     db.refresh(product)
-    notify_public_catalogue_cache_refresh()
+    if "bulk_import_deferred_series" not in db.info:
+        notify_public_catalogue_cache_refresh()
     return product
 
 
@@ -12226,7 +12557,7 @@ def start_regenerate_all_product_pdfs_job():
                 completed += 1
                 progress(f"Printed PDF generated for {product_label} ({completed}/{total} complete)", completed, total)
 
-        remove_all_product_types_pdf_files()
+        invalidate_all_product_types_pdf()
         return {
             "result_message": "Product PDFs regenerated.",
             "products_processed": completed,
@@ -12815,37 +13146,38 @@ async def get_customer_facing_logs_recent(
 
 @app.get("/api/setup/logs/stream", dependencies=[Depends(require_admin_user)], tags=["Setup"], summary="Stream setup logs")
 async def stream_setup_logs(request: Request, after_id: int = Query(0, ge=0)):
+    # EventSource supplies its last received ID automatically on reconnect.
+    try:
+        cursor = max(after_id, int(request.headers.get("last-event-id", "0")))
+    except ValueError:
+        cursor = after_id
+
     async def event_stream():
-        last_id = after_id
-        heartbeat_ticks = 0
-
-        for entry in get_setup_log_entries_after_id(after_id):
-            last_id = entry.id
-            yield setup_log_sse_payload(entry)
-
-        while True:
-            if await request.is_disconnected():
-                break
-
+        with LOG_BUFFER_LOCK:
+            latest_id = LOG_SEQUENCE
+        # Sequence numbers reset after a process restart.
+        resume = 0 if cursor > latest_id else cursor
+        initial = (get_setup_log_entries_after_id(resume) if resume
+                   else get_recent_setup_log_entries(250))
+        last_id = initial[-1].id if initial else resume
+        yield ": connected\n\n" + "".join(setup_log_sse_payload(entry) for entry in initial)
+        heartbeat_at = time.monotonic() + 15
+        while not await request.is_disconnected():
             new_entries = get_setup_log_entries_after_id(last_id)
             if new_entries:
-                for entry in new_entries:
-                    last_id = entry.id
-                    yield setup_log_sse_payload(entry)
-                heartbeat_ticks = 0
-            else:
-                heartbeat_ticks += 1
-                if heartbeat_ticks >= 15:
-                    heartbeat_ticks = 0
-                    yield ": keep-alive\n\n"
-
-            await asyncio.sleep(1)
+                last_id = new_entries[-1].id
+                yield "".join(setup_log_sse_payload(entry) for entry in new_entries)
+                heartbeat_at = time.monotonic() + 15
+            elif time.monotonic() >= heartbeat_at:
+                yield ": keep-alive\n\n"
+                heartbeat_at = time.monotonic() + 15
+            await asyncio.sleep(0.1)
 
     return StreamingResponse(
         event_stream(),
         media_type="text/event-stream",
         headers={
-            "Cache-Control": "no-cache",
+            "Cache-Control": "no-cache, no-transform",
             "Connection": "keep-alive",
             "X-Accel-Buffering": "no",
         },
@@ -12869,6 +13201,90 @@ def download_maintenance_job_file(job_id: str):
         filename=archive_path.name,
     )
 
+
+
+@app.get("/api/series/{series_id}/primary-image-choices", dependencies=[Depends(get_current_user)], tags=["Series"])
+def series_primary_image_choices(series_id: int, db: Session = Depends(get_db)):
+    return [{"id": image.id, "label": f"{image.product.model}: {image.file_name}", "url": image.url}
+            for image in db.query(ProductImage).join(Product).filter(Product.series_id == series_id).all()]
+
+
+def image_cleanup_candidates(db, series_id=None, product_type_key=None):
+    """Only offer originals in known owner folders; never follow links or delete previews alone."""
+    candidates = []
+    for model, image_model, root, prefix, owner_field in (
+        (Product, ProductImage, PRODUCT_IMAGES_DIR, "product", "product_id"),
+        (Series, SeriesImage, SERIES_IMAGES_DIR, "series", "series_id"),
+    ):
+        owners = db.query(model)
+        if series_id is not None:
+            owners = owners.filter(Product.series_id == series_id) if model is Product else owners.filter(Series.id == series_id)
+        if product_type_key:
+            owners = owners.join(ProductType, model.product_type_id == ProductType.id).filter(ProductType.key == product_type_key)
+        # Protect names referenced anywhere, including legacy paths.
+        referenced = {image.file_name for image in db.query(image_model).all()}
+        for owner in owners.all():
+            directory = root / f"{prefix}_{owner.id}"
+            if not directory.is_dir() or directory.is_symlink():
+                continue
+            for path in sorted(directory.iterdir()):
+                if not path.is_file() or path.is_symlink() or '.preview.' in path.name or path.suffix.lower() not in {'.jpg', '.jpeg', '.png', '.webp', '.gif'}:
+                    continue
+                if path.name in referenced:
+                    continue
+                candidates.append({"key": f"{prefix}/{owner.id}/{path.name}", "label": f"{getattr(owner, 'model', None) or owner.name}: {path.name}", "url": f"/api/public/media/{prefix}_images/{owner.id}/{path.name}", "bytes": path.stat().st_size})
+    return candidates
+
+
+@app.get("/api/maintenance/image-cleanup", dependencies=[Depends(require_admin_user)], tags=["Maintenance"])
+def preview_image_cleanup(series_id: Optional[int] = None, product_type_key: Optional[str] = None, db: Session = Depends(get_db)):
+    return image_cleanup_candidates(db, series_id, product_type_key)
+
+
+@app.post("/api/maintenance/image-cleanup", dependencies=[Depends(require_admin_user)], tags=["Maintenance"])
+def delete_unused_images(body: dict, db: Session = Depends(get_db)):
+    series_id = body.get("series_id")
+    available = {item["key"]: item for item in image_cleanup_candidates(db, int(series_id) if series_id else None, body.get("product_type_key"))}
+    keys = body.get("items", [])
+    if not isinstance(keys, list) or any(not isinstance(key, str) or key not in available for key in keys):
+        raise HTTPException(409, "Some images are no longer unused. Scan again before deleting.")
+    for key in set(keys):
+        prefix, owner_id, name = key.split("/", 2)
+        root = PRODUCT_IMAGES_DIR if prefix == "product" else SERIES_IMAGES_DIR
+        path = root / f"{prefix}_{owner_id}" / name
+        path.unlink(missing_ok=True)
+        (path.parent / preview_name(name)).unlink(missing_ok=True)
+    return {"deleted": len(set(keys))}
+
+
+@app.post("/api/maintenance/release-series-fallbacks/{series_id}", dependencies=[Depends(require_admin_user)], tags=["Maintenance"])
+def release_series_fallbacks(series_id: int, body: dict, db: Session = Depends(get_db)):
+    """Release explicitly selected saved primaries, leaving originals for the cleanup preview."""
+    series = db.get(Series, series_id)
+    if not series or not series.share_primary_image or not series.effective_primary_image:
+        raise HTTPException(409, "Enable series image sharing and select a primary image first.")
+    ids = body.get("image_ids", [])
+    eligible = {image.id: image for product in series.products if product.inherits_series_image
+                for image in sorted(product.product_images, key=lambda image: (image.sort_order, image.id))[:1]
+                if not db.query(Series).filter(Series.primary_product_image_id == image.id).first()}
+    if not isinstance(ids, list) or any(image_id not in eligible for image_id in ids):
+        raise HTTPException(409, "Image assignments have changed. Refresh before releasing images.")
+    for image_id in set(ids):
+        db.delete(eligible[image_id])
+    db.commit()
+    notify_public_catalogue_cache_refresh()
+    return {"released": len(set(ids))}
+
+
+@app.get("/api/maintenance/series-fallbacks/{series_id}", dependencies=[Depends(require_admin_user)], tags=["Maintenance"])
+def preview_series_fallbacks(series_id: int, db: Session = Depends(get_db)):
+    series = db.get(Series, series_id)
+    if not series or not series.share_primary_image or not series.effective_primary_image:
+        return []
+    return [{"id": image.id, "label": product.model, "url": image.url}
+            for product in series.products if product.inherits_series_image
+            for image in sorted(product.product_images, key=lambda image: (image.sort_order, image.id))[:1]
+            if not db.query(Series).filter(Series.primary_product_image_id == image.id).first()]
 
 @app.get("/api/fans/{product_id}/product-images", response_model=list[ProductImageResponse], dependencies=[Depends(get_current_user)], tags=["Product Images"], include_in_schema=False)
 @app.get("/api/products/{product_id}/product-images", response_model=list[ProductImageResponse], dependencies=[Depends(get_current_user)], tags=["Product Images"])
@@ -13062,6 +13478,8 @@ def delete_product_image(product_id: int, image_id: int, db: Session = Depends(g
     if not image or image.product_id != product_id:
         raise HTTPException(404, "Product image not found")
 
+    if db.query(Series).filter(Series.primary_product_image_id == image.id).first():
+        raise HTTPException(409, "This image is linked as a series primary image. Choose another series image first.")
     delete_product_image_file(image)
     db.delete(image)
     db.flush()
@@ -13444,6 +13862,7 @@ def get_public_all_product_types_pdf_metadata(response: Response):
     return {
         "available": file_path.is_file(),
         "url": all_product_types_pdf_public_url(file_path),
+        "stale": all_product_types_pdf_is_stale(file_path),
         "size_bytes": file_path.stat().st_size if file_path.is_file() else None,
     }
 
@@ -13496,6 +13915,37 @@ def serve_public_associated_document(owner_type: str, owner_id: int, file_name: 
         AssociatedDocument.owner_type == owner_type,
     ).first()
     return FileResponse(file_path, media_type=None, filename=document.original_file_name if document else file_path.name)
+
+
+# Media-prefixed endpoints also work through the customer-facing media proxy.
+def _preview_source(document: str):
+    if document == "catalogue":
+        path = all_product_types_pdf_path()
+    elif document.startswith("series:"):
+        name = document.removeprefix("series:")
+        if not name or Path(name).name != name or "\\" in name or not name.lower().endswith(".pdf"):
+            raise HTTPException(404, "PDF not found")
+        path = SERIES_PDFS_DIR / name
+        if path.resolve().parent != SERIES_PDFS_DIR.resolve():
+            raise HTTPException(404, "PDF not found")
+    else:
+        raise HTTPException(404, "PDF not found")
+    if not path.is_file():
+        raise HTTPException(404, "PDF not found")
+    return path
+
+
+@app.get("/api/public/media/pdf-preview/metadata")
+def public_pdf_preview_metadata(document: str):
+    from backend.pdf_preview import metadata
+    return JSONResponse(metadata(_preview_source(document)), headers={"Cache-Control": "no-store"})
+
+
+@app.get("/api/public/media/pdf-preview/page")
+def public_pdf_preview_page(document: str, page: int, version: str, width: int = 2000):
+    from backend.pdf_preview import page_image
+    image = page_image(_preview_source(document), page, width, version)
+    return FileResponse(image, media_type="image/jpeg", headers={"Cache-Control": "public, max-age=31536000, immutable"})
 
 
 # --- Frontend static serving ---

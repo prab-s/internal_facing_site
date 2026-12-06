@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg">
+<!-- Artwork matches SPECIFICATION_ICONS in backend/main.py and the default product PDF. -->
+<symbol id="mounting" viewBox="0 0 24 24"><path d="m2 11 10-9 10 9M5 8.3V22h5v-8h4v8h5V8.3M16 5.6V3h3v5.3"/></symbol>
+<symbol id="fan" viewBox="0 0 24 24"><circle cx="12" cy="12" r="2"/><path d="M10.6 10.6C7 8 8 3 12 3c4 0 4 4 1.4 7.6M13.4 10.6C16 7 21 8 21 12c0 4-4 4-7.6 1.4M13.4 13.4C17 16 16 21 12 21c-4 0-4-4-1.4-7.6M10.6 13.4C8 17 3 16 3 12c0-4 4-4 7.6-1.4"/></symbol>
+<symbol id="motor" viewBox="0 0 24 24"><path d="M7 7h12a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H7M4 11H1v3h3M12 7V4h5v3M10 10h8M10 13h8M10 16h8M10 18v3M18 18v3M8 21h12"/><ellipse cx="7" cy="12.5" rx="3" ry="5.5"/></symbol>
+<symbol id="model" viewBox="0 0 24 24"><path d="M12 3 20 7.5v9L12 21l-8-4.5v-9L12 3Z"/><path d="m4.5 7.8 7.5 4.3 7.5-4.3M12 12.1V21"/></symbol>
+<symbol id="spec" viewBox="0 0 24 24"><path d="M5 4h14v16H5zM8 8h8M8 12h8M8 16h5"/></symbol>
+</svg>

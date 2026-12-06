@@ -2,7 +2,7 @@ import { _ as escape_html, a as ensure_array_like, d as unsubscribe_stores, f as
 import { i as fallback } from "../../../../../chunks/utils.js";
 import { n as beforeNavigate } from "../../../../../chunks/navigation.js";
 import { n as onDestroy } from "../../../../../chunks/index-server.js";
-import { E as getSeriesById, T as getSeries, d as getProduct, f as getProductChartData, m as getProductTypePdfContext } from "../../../../../chunks/api.js";
+import { T as getSeriesById, d as getProductChartData, p as getProductTypePdfContext, u as getProduct, w as getSeries } from "../../../../../chunks/api.js";
 import { a as getChartTheme, i as ECharts, n as buildFullChartOption } from "../../../../../chunks/fullChart.js";
 import { s as theme } from "../../../../../chunks/config.js";
 import { r as getDescriptionSections } from "../../../../../chunks/descriptionSections.js";

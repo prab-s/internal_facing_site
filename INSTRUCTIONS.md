@@ -55,6 +55,8 @@ Use `.env.sit` and `run_sit.sh` for the local/sit environment:
 
 The default SIT launcher builds current local source with the production Containerfiles, using cached layers for unchanged inputs. Both builds must succeed before SIT services are replaced. It resolves the resulting tags to immutable image IDs and verifies that both SIT containers use those IDs after startup. It never changes production images or containers. It uses `.env.sit`, its separate PostgreSQL database, local media under `data/`, and local templates. The internal UI is on port 8001, API on 8002, and public site on 8005. It refuses a SIT database name matching the production database name.
 
+Startup image migration records completion per image in persistent media storage. After the first pass, unchanged originals skip decoding and conversion by default; changed images are processed again, and missing or stale previews are repaired. Completion records are written only after successful processing, so failures remain eligible for retry on the next startup.
+
 Foreground launches start services idempotently in detached mode and then follow logs, avoiding `podman-compose`'s attached-start failure on already-running containers. Ctrl+C stops only SIT services. `./run_sit.sh -d` leaves SIT running in the background.
 
 Saved `SIT_APP_IMAGE` and `SIT_PUBLIC_IMAGE` entries in `.env.sit` are ignored so they cannot silently pin future launches to stale candidates. To test an existing pair of candidate images before promotion, pass both explicitly:

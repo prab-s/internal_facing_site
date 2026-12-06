@@ -5,6 +5,6 @@ let component_cache;
 export const component = async () => component_cache ??= (await import('../entries/pages/editor/product-types/edit/_page.svelte.js')).default;
 export { universal };
 export const universal_id = "src/routes/editor/product-types/edit/+page.js";
-export const imports = ["_app/immutable/nodes/14.BsqupWjC.js","_app/immutable/chunks/XKyaHtl9.js","_app/immutable/chunks/B88OgJ-8.js","_app/immutable/chunks/D_6MBzHk.js","_app/immutable/chunks/D9zWX4_P.js","_app/immutable/chunks/D_fpFEba.js","_app/immutable/chunks/BvvWcx7K.js","_app/immutable/chunks/C-dMuHUC.js","_app/immutable/chunks/lF2x6vh_.js","_app/immutable/chunks/D_CiZIyu.js","_app/immutable/entry/payload.DSmR2FwN.js","_app/immutable/chunks/DKxjrcNK.js","_app/immutable/chunks/DYrviY11.js","_app/immutable/chunks/CZK1WXan.js","_app/immutable/chunks/BcaTAF_1.js","_app/immutable/chunks/DDHlIS_2.js"];
+export const imports = ["_app/immutable/nodes/14.BxmCZ1uW.js","_app/immutable/chunks/XKyaHtl9.js","_app/immutable/chunks/B88OgJ-8.js","_app/immutable/chunks/D_6MBzHk.js","_app/immutable/chunks/D9zWX4_P.js","_app/immutable/chunks/DTFLnb3j.js","_app/immutable/chunks/D5cVfp3p.js","_app/immutable/chunks/CD_J8mOO.js","_app/immutable/chunks/Cgiarsq4.js","_app/immutable/chunks/CcgxrcSM.js","_app/immutable/chunks/CAvl_FQh.js","_app/immutable/entry/payload.DSmR2FwN.js","_app/immutable/chunks/7wL1tRQZ.js","_app/immutable/chunks/DYrviY11.js","_app/immutable/chunks/CDXjJoQt.js","_app/immutable/chunks/CBOjU3LF.js","_app/immutable/chunks/D7se5O6x.js"];
 export const stylesheets = [];
 export const fonts = [];

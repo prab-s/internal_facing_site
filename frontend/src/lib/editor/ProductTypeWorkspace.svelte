@@ -1,4 +1,5 @@
 <script>
+  import { floatingEditorPanel } from '#lib/editor/floatingEditorPanel.js';
   import { onDestroy, onMount } from 'svelte';
   import { goto } from '$app/navigation';
   import { createProductType, deleteProductType, duplicateProductType, getProductTypes, getTemplates, startRefreshProductTypePdfJob, updateProductType } from '#lib/api.js';
@@ -366,11 +367,21 @@
 
 <div class="row justify-content-center">
   <div class="col-12 col-xxl-12">
-    {#if error}
-      <div class="alert alert-danger">{error}</div>
-    {/if}
-    {#if success}
-      <div class="alert alert-success">{success}</div>
+    {#if error || success}
+      <div use:floatingEditorPanel={'top'}>
+        {#if error}
+          <div class="alert alert-danger d-flex align-items-start gap-3" role="alert">
+            <div class="flex-grow-1">{error}</div>
+            <button class="btn-close flex-shrink-0" aria-label="Dismiss error" on:click={() => error = ''}></button>
+          </div>
+        {/if}
+        {#if success}
+          <div class="alert alert-success d-flex align-items-start gap-3" role="status">
+            <div class="flex-grow-1">{success}</div>
+            <button class="btn-close flex-shrink-0" aria-label="Dismiss notification" on:click={() => success = ''}></button>
+          </div>
+        {/if}
+      </div>
     {/if}
 
     <div class="card shadow-sm">
@@ -537,9 +548,10 @@
           </div>
         {/if}
 
-        <div class="d-flex flex-wrap gap-2 mt-3">
+        <div class="d-flex flex-wrap gap-2" use:floatingEditorPanel={'bottom'} role="region" aria-label="Product type editor actions">
           <button class="btn btn-primary" on:click={saveProductType} disabled={saving}>{saving ? 'Saving...' : 'Save Product Type'}</button>
           {#if productTypeDraft.id}
+            <a class="btn btn-outline-primary" href={productTypeViewerUrl(productTypeDraft.id)}>View in Viewer</a>
             <button class="btn btn-outline-primary" type="button" on:click={duplicateCurrentProductType} disabled={saving}>
               Duplicate Product Type
             </button>

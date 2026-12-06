@@ -1,8 +1,8 @@
-import { _ as escape_html, a as ensure_array_like, h as attr, o as head, r as bind_props } from "./server2.js";
+import { _ as escape_html, a as ensure_array_like, h as attr, o as head, r as bind_props, t as attr_class } from "./server2.js";
 import { i as fallback } from "./utils.js";
 import "./index-server.js";
 import { r as goto } from "./navigation.js";
-import { E as getSeriesById, F as reorderSeriesImages, V as uploadSeriesImages, r as deleteSeriesImage } from "./api.js";
+import { B as uploadSeriesImages, P as reorderSeriesImages, T as getSeriesById, r as deleteSeriesImage } from "./api.js";
 import { n as getDescriptionFieldCount, t as createDescriptionSectionDrafts } from "./descriptionSections.js";
 import { t as AssociatedDocumentsPanel } from "./AssociatedDocumentsPanel.js";
 import { t as RichTextEditor } from "./RichTextEditor.js";
@@ -75,6 +75,7 @@ function SeriesWorkspace($$renderer, $$props) {
 		function resetDraft(series = null) {
 			return {
 				id: series?.id ?? null,
+				share_primary_image: series?.share_primary_image ?? false,
 				name: series?.name ?? "",
 				product_type_key: series?.product_type_key ?? "",
 				contents_description: series?.contents_description ?? "",
@@ -203,11 +204,15 @@ function SeriesWorkspace($$renderer, $$props) {
 				});
 			});
 			$$renderer.push(`<div class="row justify-content-center"><div class="col-12 col-xxl-12">`);
-			if (error) $$renderer.push(`<!--[0--><div class="alert alert-danger">${escape_html(error)}</div>`);
-			else $$renderer.push("<!--[-1-->");
-			$$renderer.push(`<!--]--> `);
-			if (success) $$renderer.push(`<!--[0--><div class="alert alert-success">${escape_html(success)}</div>`);
-			else $$renderer.push("<!--[-1-->");
+			if (error || success) {
+				$$renderer.push(`<!--[0--><div>`);
+				if (error) $$renderer.push(`<!--[0--><div class="alert alert-danger d-flex align-items-start gap-3" role="alert"><div class="flex-grow-1">${escape_html(error)}</div> <button class="btn-close flex-shrink-0" aria-label="Dismiss error"></button></div>`);
+				else $$renderer.push("<!--[-1-->");
+				$$renderer.push(`<!--]--> `);
+				if (success) $$renderer.push(`<!--[0--><div class="alert alert-success d-flex align-items-start gap-3" role="status"><div class="flex-grow-1">${escape_html(success)}</div> <button class="btn-close flex-shrink-0" aria-label="Dismiss notification"></button></div>`);
+				else $$renderer.push("<!--[-1-->");
+				$$renderer.push(`<!--]--></div>`);
+			} else $$renderer.push("<!--[-1-->");
 			$$renderer.push(`<!--]--> <div class="card shadow-sm"><div class="card-body">`);
 			if (mode === "edit") {
 				$$renderer.push(`<!--[0--><div class="series-picker-panel border rounded-3 p-3 mb-3"><div class="d-flex flex-column flex-lg-row justify-content-between align-items-lg-end gap-2 mb-3"><div><h3 class="h6 mb-1">Choose series</h3> <p class="text-body-secondary small mb-0">Use the filter to narrow the list, then pick the series you want to edit.
@@ -321,7 +326,7 @@ function SeriesWorkspace($$renderer, $$props) {
 				$$renderer.push(`<!----></div>`);
 				$$renderer.push(`<!---->`);
 			}
-			$$renderer.push(`<!--]--></div></div></div> <div class="d-flex flex-wrap gap-2 mt-3"><button class="btn btn-primary"${attr("disabled", saving || seriesHydrating || Boolean(seriesHydrationError), true)}>${escape_html(saving ? "Saving..." : seriesHydrating ? "Loading Series..." : "Save Series")}</button> `);
+			$$renderer.push(`<!--]--></div></div></div> <div class="d-flex flex-wrap gap-2" role="region" aria-label="Series editor actions"><button class="btn btn-primary"${attr("disabled", saving || seriesHydrating || Boolean(seriesHydrationError), true)}>${escape_html(saving ? "Saving..." : seriesHydrating ? "Loading Series..." : "Save Series")}</button> `);
 			if (seriesDraft.id) $$renderer.push(`<!--[0--><a class="btn btn-outline-primary"${attr("href", seriesViewerUrl(seriesDraft.id))}>View in Viewer</a>`);
 			else $$renderer.push("<!--[-1-->");
 			$$renderer.push(`<!--]--> `);
@@ -332,7 +337,23 @@ function SeriesWorkspace($$renderer, $$props) {
 			else $$renderer.push("<!--[-1-->");
 			$$renderer.push(`<!--]--> `);
 			if (mode === "edit" && seriesDraft.id) {
-				$$renderer.push(`<!--[0--><div class="mt-3">`);
+				$$renderer.push(`<!--[0--><div class="mt-3"><div class="card card-body mb-3"><h3 class="h6">Product image sharing</h3> <div class="d-flex align-items-center gap-3"><label for="series-image-sharing"${attr_class("", void 0, {
+					"fw-bold": !seriesDraft.share_primary_image,
+					"text-body-secondary": seriesDraft.share_primary_image
+				})}>Products use their own images</label> <div class="form-check form-switch m-0"><input id="series-image-sharing" class="form-check-input" type="checkbox" role="switch" aria-label="Share the series primary image with products"${attr("checked", seriesDraft.share_primary_image, true)}/></div> <label for="series-image-sharing"${attr_class("", void 0, {
+					"fw-bold": seriesDraft.share_primary_image,
+					"text-body-secondary": !seriesDraft.share_primary_image
+				})}>Products use the series image</label></div> `);
+				if (seriesDraft.share_primary_image) {
+					$$renderer.push(`<!--[0--><p class="mt-2 mb-1">Products use the first image in Series Images below, unless a product is set to use its own image. Reordering Series Images changes the shared primary image.</p> `);
+					if (!seriesImages.length) $$renderer.push(`<!--[0--><p class="small mb-1">Add an image in Series Images below so products have a shared primary image.</p>`);
+					else $$renderer.push("<!--[-1-->");
+					$$renderer.push(`<!--]-->`);
+				} else $$renderer.push(`<!--[-1--><p class="mt-2 mb-1">Products use their own primary images. The series image is not shared.</p>`);
+				$$renderer.push(`<!--]--> `);
+				if (Boolean(seriesDraft.share_primary_image) !== Boolean(seriesRecords.find((item) => item.id === seriesDraft.id)?.share_primary_image) || seriesRecords.find((item) => item.id === seriesDraft.id)?.primary_product_image_id) $$renderer.push(`<!--[0--><p class="small text-warning mb-0" role="status">Unsaved image settings — save the series to apply this selection.</p>`);
+				else $$renderer.push("<!--[-1-->");
+				$$renderer.push(`<!--]--></div> `);
 				SeriesMediaPanel($$renderer, {
 					seriesForm: seriesDraft,
 					seriesImages,

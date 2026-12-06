@@ -5,7 +5,7 @@ import "../../../chunks/api.js";
 // src/routes/enquiries/+page.svelte
 function _page($$renderer, $$props) {
 	$$renderer.component(($$renderer) => {
-		let records, filteredRecords, totals;
+		let records, filteredRecords, failedRecords;
 		let data = fallback($$props["data"], () => ({}), true);
 		let statusFilter = "all";
 		let requestTypeFilter = "all";
@@ -77,12 +77,7 @@ function _page($$renderer, $$props) {
 		}
 		$: records = Array.isArray(data.quoteRequests) ? data.quoteRequests : [];
 		$: filteredRecords = filterRecords(records);
-		$: totals = {
-			all: records.length,
-			sent: records.filter((record) => record.email_status === "sent").length,
-			failed: records.filter((record) => record.email_status === "failed").length,
-			verified: records.filter((record) => record.verification_status === "passed").length
-		};
+		$: failedRecords = records.filter((record) => record.email_status === "failed" || record.acknowledgement_email_status === "failed");
 		head("1i9pvdi", $$renderer, ($$renderer) => {
 			$$renderer.title(($$renderer) => {
 				$$renderer.push(`<title>Enquiries — Internal Facing</title>`);
@@ -93,7 +88,7 @@ function _page($$renderer, $$props) {
 			title: "Enquiries",
 			description: "Review enquiry requests captured from the public site, including verification and email delivery status.",
 			children: ($$renderer) => {
-				$$renderer.push(`<div class="row g-3 mb-4"><div class="col-12 col-md-3"><div class="card shadow-sm h-100"><div class="card-body"><div class="small text-body-secondary text-uppercase fw-semibold mb-1">Total</div> <div class="h3 mb-0">${escape_html(totals.all)}</div></div></div></div> <div class="col-12 col-md-3"><div class="card shadow-sm h-100"><div class="card-body"><div class="small text-body-secondary text-uppercase fw-semibold mb-1">Email sent</div> <div class="h3 mb-0">${escape_html(totals.sent)}</div></div></div></div> <div class="col-12 col-md-3"><div class="card shadow-sm h-100"><div class="card-body"><div class="small text-body-secondary text-uppercase fw-semibold mb-1">Email failed</div> <div class="h3 mb-0">${escape_html(totals.failed)}</div></div></div></div> <div class="col-12 col-md-3"><div class="card shadow-sm h-100"><div class="card-body"><div class="small text-body-secondary text-uppercase fw-semibold mb-1">Verified</div> <div class="h3 mb-0">${escape_html(totals.verified)}</div></div></div></div></div> <div class="card shadow-sm mb-4"><div class="card-body"><div class="row g-3 align-items-end"><div class="col-md-6"><label class="form-label" for="quote-request-search">Search</label> <input id="quote-request-search" class="form-control" type="search"${attr("value", searchQuery)} placeholder="Name, email, product, page, note..."/></div> <div class="col-md-3"><label class="form-label" for="quote-request-status">Workflow status</label> `);
+				$$renderer.push(`<div class="card shadow-sm mb-4"><div class="card-body"><div class="enquiries-toolbar svelte-1i9pvdi"><div><label class="form-label" for="quote-request-search">Search</label> <input id="quote-request-search" class="form-control" type="search"${attr("value", searchQuery)} placeholder="Name, email, product, page, note..."/></div> <div><label class="form-label" for="quote-request-status">Workflow status</label> `);
 				$$renderer.select({
 					id: "quote-request-status",
 					class: "form-select",
@@ -112,7 +107,7 @@ function _page($$renderer, $$props) {
 						$$renderer.push(`Closed`);
 					});
 				});
-				$$renderer.push(`</div> <div class="col-md-3"><label class="form-label" for="quote-request-type">Request path</label> `);
+				$$renderer.push(`</div> <div><label class="form-label" for="quote-request-type">Request path</label> `);
 				$$renderer.select({
 					id: "quote-request-type",
 					class: "form-select",
@@ -132,14 +127,30 @@ function _page($$renderer, $$props) {
 					});
 				});
 				$$renderer.push(`</div></div></div></div> `);
+				if (failedRecords.length) {
+					$$renderer.push(`<!--[0--><details class="alert alert-danger svelte-1i9pvdi" open=""><summary class="fw-semibold">Email failures — ${escape_html(failedRecords.length)} ${escape_html(failedRecords.length === 1 ? "enquiry" : "enquiries")}</summary> <ul class="mb-0 mt-2"><!--[-->`);
+					const each_array = ensure_array_like(failedRecords);
+					for (let $$index = 0, $$length = each_array.length; $$index < $$length; $$index++) {
+						let record = each_array[$$index];
+						$$renderer.push(`<li class="mb-2"><a${attr("href", `#enquiry-${record.id}`)}>${escape_html(record.name || record.email)}</a> <span>· ${escape_html(record.email)} · Received ${escape_html(formatDate(record.created_at))}</span> `);
+						if (record.email_status === "failed") $$renderer.push(`<!--[0--><div>Team notification failed: ${escape_html(record.email_error || "No error details available.")}</div>`);
+						else $$renderer.push("<!--[-1-->");
+						$$renderer.push(`<!--]--> `);
+						if (record.acknowledgement_email_status === "failed") $$renderer.push(`<!--[0--><div>Customer acknowledgement failed: ${escape_html(record.acknowledgement_email_error || "No error details available.")}</div>`);
+						else $$renderer.push("<!--[-1-->");
+						$$renderer.push(`<!--]--></li>`);
+					}
+					$$renderer.push(`<!--]--></ul></details>`);
+				} else $$renderer.push("<!--[-1-->");
+				$$renderer.push(`<!--]--> `);
 				$$renderer.push("<!--[-1-->");
 				$$renderer.push(`<!--]--> <div class="enquiries-results"><div class="d-flex justify-content-between align-items-center mb-3 px-1"><div class="fw-semibold">${escape_html(filteredRecords.length)} ${escape_html(filteredRecords.length === 1 ? "enquiry" : "enquiries")}</div> <div class="small text-body-secondary">Newest first</div></div> `);
 				if (filteredRecords.length) {
 					$$renderer.push(`<!--[0--><!--[-->`);
-					const each_array = ensure_array_like(filteredRecords);
-					for (let $$index_2 = 0, $$length = each_array.length; $$index_2 < $$length; $$index_2++) {
-						let record = each_array[$$index_2];
-						$$renderer.push(`<article class="card shadow-sm enquiry-card mb-3"><div class="card-body p-4"><div class="d-flex flex-wrap gap-2 justify-content-between align-items-start mb-3"><div><div class="small text-body-secondary">Received ${escape_html(formatDate(record.created_at))}</div> <h2 class="h5 mb-1">${escape_html(record.name)}</h2> <div class="text-body-secondary">${escape_html(record.company || "No company provided")}</div></div> <div class="d-flex align-items-center gap-2"><span${attr_class(`badge ${getRequestPathMeta(record.request_type).badge}`, "svelte-1i9pvdi")}>${escape_html(getRequestPathMeta(record.request_type).label)}</span> `);
+					const each_array_1 = ensure_array_like(filteredRecords);
+					for (let $$index_3 = 0, $$length = each_array_1.length; $$index_3 < $$length; $$index_3++) {
+						let record = each_array_1[$$index_3];
+						$$renderer.push(`<article${attr("id", `enquiry-${record.id}`)} class="card shadow-sm enquiry-card mb-3 svelte-1i9pvdi"><div class="card-body p-4"><div class="d-flex flex-wrap gap-2 justify-content-between align-items-start mb-3"><div><div class="small text-body-secondary">Received ${escape_html(formatDate(record.created_at))}</div> <h2 class="h5 mb-1">${escape_html(record.name)}</h2> <div class="text-body-secondary">${escape_html(record.company || "No company provided")}</div></div> <div class="d-flex align-items-center gap-2"><span${attr_class(`badge ${getRequestPathMeta(record.request_type).badge}`, "svelte-1i9pvdi")}>${escape_html(getRequestPathMeta(record.request_type).label)}</span> `);
 						$$renderer.select({
 							class: "form-select form-select-sm enquiry-card__status",
 							value: record.status,
@@ -159,28 +170,35 @@ function _page($$renderer, $$props) {
 						$$renderer.push(`</div></div> <div class="enquiry-card__grid svelte-1i9pvdi"><section><div class="enquiry-card__label svelte-1i9pvdi">Contact</div><a${attr("href", `mailto:${record.email}`)}>${escape_html(record.email)}</a>`);
 						if (record.phone) $$renderer.push(`<!--[0--><div>${escape_html(record.phone)}</div>`);
 						else $$renderer.push("<!--[-1-->");
-						$$renderer.push(`<!--]--></section> <section><div class="enquiry-card__label svelte-1i9pvdi">Catalogue context</div><div class="fw-semibold">${escape_html(record.page_card_title || record.page_title || "Unknown page")}</div>`);
-						if (record.context_json?.product?.model) $$renderer.push(`<!--[0--><div class="small text-body-secondary">Product: ${escape_html(record.context_json.product.model)}</div>`);
-						else $$renderer.push("<!--[-1-->");
-						$$renderer.push(`<!--]-->`);
-						if (record.context_json?.series?.name) $$renderer.push(`<!--[0--><div class="small text-body-secondary">Series: ${escape_html(record.context_json.series.name)}</div>`);
-						else $$renderer.push("<!--[-1-->");
-						$$renderer.push(`<!--]--></section> <section><div class="enquiry-card__label svelte-1i9pvdi">Delivery</div><div>Team email <span${attr_class(`badge ${record.email_status === "sent" ? "text-bg-success" : record.email_status === "failed" ? "text-bg-danger" : "text-bg-secondary"}`, "svelte-1i9pvdi")}>${escape_html(record.email_status)}</span></div><div class="mt-1">Customer copy <span${attr_class(`badge ${record.acknowledgement_email_status === "sent" ? "text-bg-success" : record.acknowledgement_email_status === "failed" ? "text-bg-danger" : "text-bg-secondary"}`, "svelte-1i9pvdi")}>${escape_html(record.acknowledgement_email_status || "not sent")}</span></div></section></div> <details class="mt-3"><summary>View enquiry details</summary><div class="enquiry-card__details mt-3 svelte-1i9pvdi"><div><strong>Selected stream:</strong> ${escape_html(getRequestPathMeta(record.request_type).label)}</div><div><strong>Selected attributes:</strong> ${escape_html((record.attributes || []).join(", ") || "None")}</div>`);
+						$$renderer.push(`<!--]--></section> <section><div class="enquiry-card__label svelte-1i9pvdi">Catalogue context</div> <dl class="enquiry-card__catalogue mb-0 svelte-1i9pvdi"><dt class="svelte-1i9pvdi">Product type</dt><dd class="svelte-1i9pvdi">${escape_html(record.context_json?.product_type?.label || record.context_json?.product_type?.name || "—")}</dd> <dt class="svelte-1i9pvdi">Series</dt><dd class="svelte-1i9pvdi">${escape_html(record.context_json?.series?.name || "—")}</dd> <dt class="svelte-1i9pvdi">Product</dt><dd class="svelte-1i9pvdi">${escape_html(record.context_json?.product?.model || record.context_json?.product?.name || "—")}</dd></dl></section> <section><div class="enquiry-card__label svelte-1i9pvdi">Delivery</div><div>Team email <span${attr_class(`badge ${record.email_status === "sent" ? "text-bg-success" : record.email_status === "failed" ? "text-bg-danger" : "text-bg-secondary"}`, "svelte-1i9pvdi")}>${escape_html(record.email_status)}</span></div><div class="mt-1">Customer copy <span${attr_class(`badge ${record.acknowledgement_email_status === "sent" ? "text-bg-success" : record.acknowledgement_email_status === "failed" ? "text-bg-danger" : "text-bg-secondary"}`, "svelte-1i9pvdi")}>${escape_html(record.acknowledgement_email_status || "not sent")}</span></div></section></div> `);
+						if (record.email_status === "failed" || record.acknowledgement_email_status === "failed") {
+							$$renderer.push(`<!--[0--><div class="alert alert-danger mt-3 mb-0 svelte-1i9pvdi">`);
+							if (record.email_status === "failed") $$renderer.push(`<!--[0--><div><strong>Team notification failed:</strong> ${escape_html(record.email_error || "No error details available.")}</div>`);
+							else $$renderer.push("<!--[-1-->");
+							$$renderer.push(`<!--]--> `);
+							if (record.acknowledgement_email_status === "failed") $$renderer.push(`<!--[0--><div><strong>Customer acknowledgement failed:</strong> ${escape_html(record.acknowledgement_email_error || "No error details available.")}</div>`);
+							else $$renderer.push("<!--[-1-->");
+							$$renderer.push(`<!--]--> `);
+							if (record.acknowledgement_email_status === "skipped") $$renderer.push(`<!--[0--><div>Customer acknowledgement was not sent because the team notification failed.</div>`);
+							else $$renderer.push("<!--[-1-->");
+							$$renderer.push(`<!--]--></div>`);
+						} else $$renderer.push("<!--[-1-->");
+						$$renderer.push(`<!--]--> <details class="mt-3"><summary>View enquiry details</summary><div class="enquiry-card__details mt-3 svelte-1i9pvdi"><div><strong>Selected stream:</strong> ${escape_html(getRequestPathMeta(record.request_type).label)}</div><div><strong>Selected attributes:</strong> ${escape_html((record.attributes || []).join(", ") || "None")}</div>`);
 						if (record.context_json?.enquiry_workflow?.performance_target?.airflow != null) $$renderer.push(`<!--[0--><div>Airflow target: ${escape_html(record.context_json.enquiry_workflow.performance_target.airflow)}</div>`);
 						else $$renderer.push("<!--[-1-->");
 						$$renderer.push(`<!--]-->`);
 						if (record.context_json?.enquiry_workflow?.performance_target?.pressure != null) $$renderer.push(`<!--[0--><div>Pressure target: ${escape_html(record.context_json.enquiry_workflow.performance_target.pressure)}</div>`);
 						else $$renderer.push("<!--[-1-->");
 						$$renderer.push(`<!--]--><!--[-->`);
-						const each_array_1 = ensure_array_like(Object.values(record.context_json?.tailored_requirements || {}));
-						for (let $$index = 0, $$length = each_array_1.length; $$index < $$length; $$index++) {
-							let requirement = each_array_1[$$index];
+						const each_array_2 = ensure_array_like(Object.values(record.context_json?.tailored_requirements || {}));
+						for (let $$index_1 = 0, $$length = each_array_2.length; $$index_1 < $$length; $$index_1++) {
+							let requirement = each_array_2[$$index_1];
 							$$renderer.push(`<div>${escape_html(requirement.label)}: ${escape_html(requirement.value)}</div>`);
 						}
 						$$renderer.push(`<!--]--><!--[-->`);
-						const each_array_2 = ensure_array_like(Object.entries(record.context_json?.help_me_choose || {}));
-						for (let $$index_1 = 0, $$length = each_array_2.length; $$index_1 < $$length; $$index_1++) {
-							let [key, value] = each_array_2[$$index_1];
+						const each_array_3 = ensure_array_like(Object.entries(record.context_json?.help_me_choose || {}));
+						for (let $$index_2 = 0, $$length = each_array_3.length; $$index_2 < $$length; $$index_2++) {
+							let [key, value] = each_array_3[$$index_2];
 							$$renderer.push(`<div>${escape_html(helperDetailLabel(key))}: ${escape_html(value)}</div>`);
 						}
 						$$renderer.push(`<!--]-->`);

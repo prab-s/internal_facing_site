@@ -8,6 +8,7 @@ import hashlib
 import smtplib
 import socket
 import ssl
+from email.utils import formatdate, make_msgid
 from dataclasses import dataclass
 from email.message import EmailMessage
 from collections.abc import Sequence
@@ -122,6 +123,8 @@ def send_email(
     message["To"] = ", ".join(recipients)
     message["From"] = smtp.from_address
     message["Subject"] = subject
+    message["Date"] = formatdate(localtime=False, usegmt=True)
+    message["Message-ID"] = make_msgid()
     if reply_to:
         message["Reply-To"] = reply_to
     message.set_content(body)
@@ -158,15 +161,19 @@ def send_email(
             except Exception as exc:
                 raise _diagnostic_error("authentication", exc) from exc
         try:
-            server.send_message(message)
+            refused = server.send_message(message)
+            if refused:
+                raise SMTPDiagnosticError(
+                    "message_submission", "smtp_partial_rejection",
+                    "The SMTP server accepted some recipients but rejected others. Do not resend to all recipients.",
+                    ", ".join(sorted(refused)),
+                )
+        except SMTPDiagnosticError:
+            raise
         except Exception as exc:
             raise _diagnostic_error("message_submission", exc) from exc
     finally:
-        if server is not None:
-            try:
-                server.quit()
-            except Exception:
-                pass
+        _close_smtp_connection(server)
     return True
 
 
@@ -181,11 +188,21 @@ def smtp_connection_test(config: SMTPConfig) -> None:
             except Exception as exc:
                 raise _diagnostic_error("authentication", exc) from exc
     finally:
-        if server is not None:
-            try:
-                server.quit()
-            except Exception:
-                pass
+        _close_smtp_connection(server)
+
+
+def _close_smtp_connection(server):
+    if server is None:
+        return
+    try:
+        server.quit()
+    except Exception:
+        pass
+    finally:
+        try:
+            server.close()
+        except Exception:
+            pass
 
 
 def _open_smtp_connection(smtp: SMTPConfig):
@@ -196,28 +213,67 @@ def _open_smtp_connection(smtp: SMTPConfig):
             "Complete the SMTP host, port, and From address before testing.",
         )
 
+    # Construct first so greeting/handshake failures cannot strand an open socket.
+    server = None
+    stage = "connection"
     try:
         if smtp.security_mode == "ssl":
-            server = smtplib.SMTP_SSL(smtp.host, smtp.port, timeout=20)
+            server = smtplib.SMTP_SSL(timeout=20, context=ssl.create_default_context())
         else:
-            server = smtplib.SMTP(smtp.host, smtp.port, timeout=20)
-        server.ehlo()
+            server = smtplib.SMTP(timeout=20)
+        # SMTP_SSL.connect uses _host for certificate hostname verification.
+        server._host = smtp.host
+        original_getreply = server.getreply
+
+        def read_greeting():
+            nonlocal stage
+            stage = "greeting"
+            return original_getreply()
+
+        server.getreply = read_greeting
+        try:
+            code, greeting = server.connect(smtp.host, smtp.port)
+        finally:
+            server.getreply = original_getreply
+        if code != 220:
+            raise smtplib.SMTPConnectError(code, greeting)
+        stage = "ehlo"
+        code, reply = server.ehlo()
+        if code != 250:
+            raise smtplib.SMTPHeloError(code, reply)
         if smtp.security_mode == "starttls":
+            stage = "tls"
             server.starttls(context=ssl.create_default_context())
-            server.ehlo()
+            stage = "ehlo"
+            code, reply = server.ehlo()
+            if code != 250:
+                raise smtplib.SMTPHeloError(code, reply)
         return server
     except Exception as exc:
-        raise _diagnostic_error("connection", exc) from exc
+        if server is not None:
+            try:
+                server.close()
+            except Exception:
+                pass
+        raise _diagnostic_error(stage, exc) from exc
 
 
 def _diagnostic_error(stage: str, exc: Exception) -> SMTPDiagnosticError:
     detail = str(exc).strip()
     if isinstance(exc, (socket.gaierror,)):
         return SMTPDiagnosticError(stage, "smtp_dns_failed", "The SMTP host could not be resolved.", detail)
-    if isinstance(exc, (TimeoutError, socket.timeout)):
-        return SMTPDiagnosticError(stage, "smtp_timeout", "The SMTP server did not respond in time.", detail)
-    if isinstance(exc, smtplib.SMTPServerDisconnected) and "timed out" in detail.lower():
-        return SMTPDiagnosticError(stage, "smtp_timeout", "The SMTP server did not respond in time. Check that the selected SMTP security mode matches the server port.", detail)
+    if isinstance(exc, (TimeoutError, socket.timeout)) or (
+        isinstance(exc, smtplib.SMTPServerDisconnected) and "timed out" in detail.lower()
+    ):
+        message = {
+            "connection": "Timed out establishing the SMTP connection. Sign-in was not attempted.",
+            "greeting": "The connection opened, but the SMTP server did not send its greeting in time. Sign-in was not attempted.",
+            "ehlo": "The SMTP server did not respond to the greeting exchange in time.",
+            "tls": "Timed out negotiating SMTP connection security.",
+            "authentication": "The SMTP server did not respond to sign-in in time.",
+            "message_submission": "Timed out submitting the email. The server may have accepted it; delivery is unconfirmed. Do not automatically resend.",
+        }.get(stage, "The SMTP server did not respond in time.")
+        return SMTPDiagnosticError(stage, "smtp_timeout", message, detail)
     if isinstance(exc, smtplib.SMTPAuthenticationError):
         return SMTPDiagnosticError("authentication", "smtp_auth_failed", "SMTP authentication was rejected. Check the username, password, or app password.", detail)
     if isinstance(exc, ssl.SSLError):

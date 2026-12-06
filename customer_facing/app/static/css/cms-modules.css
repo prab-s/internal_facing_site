@@ -1,0 +1,329 @@
+/* Shared by public pages and the CMS preview. Presentation is not CMS data. */
+.cms-public-layout:has(.cms-module-section) {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 1.5rem;
+  padding-bottom: 2rem;
+  color: #172636;
+  font-family: Arial, Helvetica, sans-serif;
+  font-size: 1rem;
+  line-height: 1.6;
+}
+.cms-module-section {
+  grid-column: span 12;
+  min-width: 0;
+}
+.cms-module-section *,
+.cms-module-section *::before,
+.cms-module-section *::after {
+  box-sizing: border-box;
+}
+.cms-module-section h1,
+.cms-module-section h2,
+.cms-module-section h3,
+.cms-module-section h4 {
+  font-family: inherit;
+  font-weight: 700;
+}
+.cms-module-eyebrow {
+  color: #922a2e;
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  margin: 0 0 0.65rem;
+}
+.cms-module-heading {
+  font-size: 1.9rem;
+  line-height: 1.2;
+  margin: 0 0 1rem;
+}
+.cms-module-intro {
+  margin-bottom: 1.25rem;
+}
+.cms-module-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.25rem;
+}
+.cms-module-card {
+  min-width: 0;
+  overflow: hidden;
+  background: linear-gradient(145deg, #f7f8f9, #e9edf0);
+  border: 1px solid #d5dce1;
+  border-radius: 0.65rem;
+  box-shadow: var(--catalogue-shadow, 0 28px 64px rgba(2, 6, 23, 0.3), 0 8px 18px rgba(127, 29, 29, 0.08));
+  color: #172636;
+}
+.cms-module-body {
+  padding: 1.5rem;
+}
+.cms-module-body h1 {
+  font-size: 2.5rem;
+  line-height: 1.12;
+  margin: 0 0 1rem;
+}
+.cms-module-body h2 {
+  font-size: 1.75rem;
+  line-height: 1.2;
+  margin: 0 0 1rem;
+}
+.cms-module-body h3 {
+  font-size: 1.35rem;
+  line-height: 1.25;
+  margin: 0 0 0.75rem;
+}
+.cms-module-body h4 {
+  font-size: min(calc(1.275rem + 0.3vw), 1.5rem);
+  line-height: 1.2;
+  margin: 0 0 0.5rem;
+}
+.cms-module-prose {
+  overflow-wrap: anywhere;
+}
+.cms-module-prose p {
+  margin: 0 0 1rem;
+}
+.cms-module-prose > :last-child {
+  margin-bottom: 0;
+}
+.cms-module-prose ul,
+.cms-module-prose ol {
+  padding-left: 1.5rem;
+}
+.cms-module-prose img {
+  max-width: 100%;
+  height: auto;
+}
+.cms-module-prose a {
+  color: #922a2e;
+  text-decoration: underline;
+}
+.cms-module-figure {
+  margin: 0;
+}
+.cms-module-figure img {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 26rem;
+  object-fit: contain;
+  background: #e9edf0;
+}
+.cms-module-figure figcaption {
+  font-size: 0.8rem;
+  padding: 0.6rem 1.5rem 0;
+}
+.cms-module-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-top: 1.25rem;
+}
+.cms-module-button {
+  display: inline-block;
+  padding: 0.65rem 1rem;
+  background: #922a2e;
+  border: 1px solid #922a2e;
+  border-radius: 0.35rem;
+  color: #fff;
+  font: inherit;
+  text-decoration: none;
+  cursor: pointer;
+}
+.cms-module-button:hover {
+  color: #fff;
+  background: #742125;
+}
+.cms-module-button-secondary {
+  color: #922a2e;
+  background: transparent;
+}
+.cms-module-button:focus-visible {
+  outline: 3px solid #172636;
+  outline-offset: 3px;
+}
+.cms-module-badge {
+  display: inline-block;
+  background: #f5e4e2;
+  color: #922a2e;
+  font-size: 0.8rem;
+  padding: 0.2rem 0.5rem;
+  margin-bottom: 0.75rem;
+}
+@media (min-width: 768px) {
+  .cms-module-grid {
+    grid-template-columns: repeat(var(--cms-tablet-columns, 2), minmax(0, 1fr));
+  }
+  .cms-module-width-half {
+    grid-column: span 6;
+  }
+  .cms-module-width-third {
+    grid-column: span 4;
+  }
+  .cms-module-width-two-thirds {
+    grid-column: span 8;
+  }
+}
+@media (min-width: 992px) {
+  .cms-module-grid {
+    grid-template-columns: repeat(var(--cms-columns, 3), minmax(0, 1fr));
+  }
+}
+/* One page-wide four-slot coordinate system; no nested card layouts. */
+.cms-module-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.25rem;
+  min-height: 1.25rem;
+}
+.cms-module-row > .cms-module-card {
+  grid-column: 1;
+}
+@media (min-width: 768px) {
+  .cms-module-row {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .cms-module-row > .cms-module-card {
+    grid-column: var(--cms-column);
+  }
+}
+
+/* Cards share one coordinate grid so a tall card can cross actual rows. */
+.cms-public-layout.cms-slot-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: none;
+  grid-auto-rows: auto;
+  gap: 1.25rem;
+  padding-bottom: 2rem;
+  color: #172636;
+  font-family: Arial, Helvetica, sans-serif;
+  font-size: 1rem;
+  line-height: 1.6;
+}
+.cms-slot-layout > .cms-module-card {
+  grid-column: 1;
+  grid-row: auto;
+  box-sizing: border-box;
+}
+.cms-slot-layout .cms-module-card *,
+.cms-slot-layout .cms-module-card *::before,
+.cms-slot-layout .cms-module-card *::after {
+  box-sizing: border-box;
+}
+.cms-slot-layout .cms-module-card h1,
+.cms-slot-layout .cms-module-card h2,
+.cms-slot-layout .cms-module-card h3,
+.cms-slot-layout .cms-module-card h4 {
+  font-family: inherit;
+  font-weight: 700;
+}
+.cms-module-card.cms-module-card-plain {
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
+@media (min-width: 768px) {
+  .cms-public-layout.cms-slot-layout {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-rows: var(--cms-row-tracks, repeat(var(--cms-rows), minmax(4rem, auto)));
+    grid-auto-rows: minmax(4rem, auto);
+  }
+  .cms-slot-layout > .cms-module-card {
+    grid-column: var(--cms-column) / span var(--cms-width, 1);
+    grid-row: var(--cms-row) / span var(--cms-height, 1);
+  }
+}
+
+/* The button follows the last text inline, floating right only when it fits.
+   A trailing empty paragraph remains an intentional separate button line. */
+.cms-card-content,
+.cms-card-content :has(> .cms-module-button) {
+  display: flow-root;
+}
+.cms-card-content li:has(> .cms-module-button) {
+  display: flow-root list-item;
+}
+.cms-card-content .cms-module-button {
+  float: right;
+  margin-left: 0.75rem;
+  max-width: 100%;
+  color: #fff;
+  text-decoration: none;
+  font: 400 1rem/1.6 Arial, Helvetica, sans-serif;
+}
+
+/* Group wrappers keep the single page-wide grid, including empty positions. */
+.cms-card-group {
+  min-width: 0;
+  display: grid;
+  gap: 1.25rem;
+  padding: 0.75rem;
+  border: 1px solid #d5dce1;
+  border-radius: 0.65rem;
+  background: linear-gradient(145deg, #f7f8f9, #e9edf0);
+  box-shadow: var(--catalogue-shadow, 0 28px 64px rgba(2, 6, 23, 0.3), 0 8px 18px rgba(127, 29, 29, 0.08));
+}
+.cms-card-group-plain { background: transparent; border-color: transparent; box-shadow: none; }
+.cms-group-header, .cms-group-footer { padding: 0.5rem; min-width: 0; }
+@media (min-width: 768px) {
+  .cms-slot-layout > .cms-card-group {
+    grid-column: var(--cms-column) / span var(--cms-width);
+    grid-row: var(--cms-row) / span var(--cms-height);
+    grid-template-columns: subgrid;
+    grid-template-rows: subgrid;
+  }
+  .cms-card-group > .cms-module-card {
+    grid-column: var(--cms-column) / span var(--cms-width);
+    grid-row: var(--cms-row) / span var(--cms-height);
+  }
+  .cms-group-header { grid-column: 1 / -1; grid-row: 1; }
+  .cms-group-footer { grid-column: 1 / -1; grid-row: var(--cms-footer-row); }
+}
+
+/* A spanning photo fits the rows rather than inflating neighbouring cards and
+   group headings. Keep a visible image area even when the card stands alone. */
+@media (min-width: 768px) {
+  .cms-module-card-tall:has(> .cms-module-figure) {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+  .cms-module-card-tall > .cms-module-figure {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 0;
+    min-height: 8rem;
+  }
+  .cms-module-card-tall > .cms-module-figure img {
+    flex: 1 1 0;
+    min-height: 0;
+    height: 100%;
+    object-fit: contain;
+  }
+  .cms-module-card-tall > .cms-module-figure figcaption {
+    flex: 0 0 auto;
+  }
+}
+/* Keep group headings compact, including in the isolated preview, where the
+   browser's default heading top margins otherwise add space absent in the editor. */
+.cms-group-header > :first-child,
+.cms-group-footer > :first-child {
+  margin-top: 0;
+}
+
+/* The isolated preview has no Bootstrap. Give group copy the same heading
+   metrics as the public site instead of inheriting paragraph line-height. */
+:is(.cms-group-header, .cms-group-footer) :is(h1, h2, h3, h4, h5, h6) {
+  font-family: inherit;
+  font-weight: 500;
+  line-height: 1.2;
+  margin: 0 0 0.5rem;
+}
+:is(.cms-group-header, .cms-group-footer) h1 { font-size: min(calc(1.375rem + 1.5vw), 2.5rem); }
+:is(.cms-group-header, .cms-group-footer) h2 { font-size: min(calc(1.325rem + 0.9vw), 2rem); }
+:is(.cms-group-header, .cms-group-footer) h3 { font-size: min(calc(1.3rem + 0.6vw), 1.75rem); }
+:is(.cms-group-header, .cms-group-footer) h4 { font-size: min(calc(1.275rem + 0.3vw), 1.5rem); }
+:is(.cms-group-header, .cms-group-footer) h5 { font-size: 1.25rem; }
+:is(.cms-group-header, .cms-group-footer) h6 { font-size: 1rem; }

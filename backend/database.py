@@ -70,7 +70,7 @@ def allocate_series_tab_color(seed: int | str, used_colors: set[str] | None = No
         if candidate.lower() not in normalized_used:
             return candidate
 
-    raise RuntimeError("Unable to allocate a unique series tab color.")
+    raise RuntimeError("Unable to allocate a unique series tab colour.")
 
 
 def get_db():

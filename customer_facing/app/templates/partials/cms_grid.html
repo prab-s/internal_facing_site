@@ -1,0 +1,42 @@
+{% from "partials/cms_action.html" import render_action %}
+{% macro buttons(item) -%}
+{% if item.actionLabel and item.get('actionEnabled', true) %}<div class="cms-module-actions">{{ render_action(item.action, item.actionLabel, 'cms-module-button') }}</div>{% endif %}
+{%- endmacro %}
+{% macro render_grid(section) -%}
+<section class="cms-module-section cms-module-width-{{ section.width|default('full') }}">
+  {% if section.eyebrow %}<p class="cms-module-eyebrow">{{ section.eyebrow }}</p>{% endif %}
+  {% if section.title %}<h2 class="cms-module-heading">{{ section.title }}</h2>{% endif %}
+  {% if section.content %}<div class="cms-module-intro cms-module-prose">{{ section.content|safe }}</div>{% endif %}
+  <div class="cms-module-grid" style="--cms-columns:{{ section.columns }};--cms-tablet-columns:{{ section.tabletColumns }}">
+    {% for card in section.cards %}{{ render_card(card) }}{% endfor %}
+  </div>
+  {{ buttons(section) }}
+</section>
+{%- endmacro %}
+
+{% macro render_card(card, column=none, row=none, rendered_height=none) -%}
+{% set size = card.get('size', 'normal') %}
+{% set dimensions = size.split('x') if 'x' in size else [4, 1] if size == 'wide' else [2, 2] if size == 'square' else [1, 1] %}
+{% set width = dimensions[0]|int %}{% set height = rendered_height or dimensions[1]|int %}
+<article class="cms-module-card{% if height > 1 %} cms-module-card-tall{% endif %}{% if card.get('surfaceEnabled', true) == false %} cms-module-card-plain{% endif %}"{% if column %} style="--cms-column:{{ column }};--cms-row:{{ row or 1 }};--cms-width:{{ width }};--cms-height:{{ height }}" data-column="{{ column }}" data-row="{{ row or 1 }}" data-size="{{ card.get('size', 'normal') }}"{% endif %}>
+      {% if card.image %}<figure class="cms-module-figure"><img src="{{ '/static/media/' ~ card.image[7:] if card.image.startswith('/media/') else card.image }}" alt="{{ card.imageAlt }}" loading="lazy">{% if card.imageCaption %}<figcaption>{{ card.imageCaption }}</figcaption>{% endif %}</figure>{% endif %}
+      <div class="cms-module-body">{% if card.eyebrow %}<p class="cms-module-eyebrow">{{ card.eyebrow }}</p>{% endif %}
+        {% if card.title %}<h3>{{ card.title }}</h3>{% endif %}
+        {% set button %}{% if card.actionLabel and card.get('actionEnabled', true) %}{{ render_action(card.action, card.actionLabel, 'cms-module-button') }}{% endif %}{% endset %}
+        <div class="cms-module-prose cms-card-content">{{ card.content|card_content_with_button(button) }}</div>
+      </div>
+    </article>
+{%- endmacro %}
+
+{% macro render_row(row) -%}
+<section class="cms-module-section cms-module-row" data-row-id="{{ row.id }}">{% for card in row.slots %}{% if card %}{{ render_card(card, loop.index) }}{% endif %}{% endfor %}</section>
+{%- endmacro %}
+
+{% macro render_card_group(item) -%}
+{% set group = item.group %}
+<section class="cms-card-group{% if not group.surfaceEnabled %} cms-card-group-plain{% endif %}" data-group-id="{{ group.id }}" style="--cms-column:{{ item.column }};--cms-row:{{ item.row }};--cms-width:{{ item.width }};--cms-height:{{ item.height }}">
+  {% if group.headerEnabled %}<div class="cms-group-header cms-module-prose">{{ group.header|safe }}</div>{% endif %}
+  {% for member in item.cards %}{{ render_card(member.card, member.column, member.row, member.height) }}{% endfor %}
+  {% if group.footerEnabled %}<div class="cms-group-footer cms-module-prose" style="--cms-footer-row:{{ item.height }}">{{ group.footer|safe }}</div>{% endif %}
+</section>
+{%- endmacro %}

@@ -1,5 +1,5 @@
 import { u as writable } from "./config.js";
-import { M as logout, j as login, o as getAuthSession } from "./api.js";
+import { A as login, j as logout, o as getAuthSession } from "./api.js";
 // src/lib/auth.js
 var SESSION_CHECK_TIMEOUT_MS = 8e3;
 function withTimeout(promise, timeoutMs, timeoutMessage) {

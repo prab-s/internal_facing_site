@@ -1,10 +1,10 @@
 import { _ as escape_html, a as ensure_array_like, d as unsubscribe_stores, h as attr, l as store_get, o as head, t as attr_class } from "../../../chunks/server2.js";
 import "../../../chunks/utils.js";
-import "../../../chunks/navigation.js";
+import { O as getUsers, h as getProducts, m as getProductTypes, w as getSeries } from "../../../chunks/api.js";
 import { n as onDestroy } from "../../../chunks/index-server.js";
+import "../../../chunks/navigation.js";
 import { r as GLOBAL_UNIT_OPTIONS } from "../../../chunks/config.js";
 import { t as auth } from "../../../chunks/auth.js";
-import { T as getSeries, g as getProducts, h as getProductTypes, k as getUsers } from "../../../chunks/api.js";
 import "../../../chunks/JobProgressPanel.js";
 import "@codemirror/state";
 import "@codemirror/view";
@@ -57,6 +57,12 @@ function _page($$renderer, $$props) {
 				id: "diagnostics",
 				label: "Diagnostics",
 				description: "Logs and device activity.",
+				adminOnly: true
+			},
+			{
+				id: "cleanup",
+				label: "Cleanup",
+				description: "Review and remove unused images.",
 				adminOnly: true
 			},
 			{
@@ -303,12 +309,15 @@ function _page($$renderer, $$props) {
 		else $$renderer.push("<!--[-1-->");
 		$$renderer.push(`<!--]--></div></div> `);
 		if (store_get($$store_subs ??= {}, "$auth", auth).is_admin && [
+			"cleanup",
 			"maintenance",
 			"backups",
 			"file-managers",
 			"presets"
 		].includes(activeSection)) {
 			$$renderer.push(`<!--[0--><div class="mt-4"><div class="d-flex flex-column flex-lg-row justify-content-between align-items-lg-end gap-3 mb-3"><div><p class="small text-uppercase text-body-secondary fw-semibold mb-1">Administration</p> <h2 class="h3 mb-0">Operational Tools</h2></div> <p class="text-body-secondary mb-0">Backup, restore, regeneration, file management, and preset editing live here.</p></div> <div class="row g-4 mt-0"><div class="col-12"><div class="card shadow-sm h-100"><div class="card-body bg-body-secondary bg-opacity-10"><p class="small text-uppercase text-body-secondary fw-semibold mb-1">Administration</p> <h2 class="h4">${escape_html("Maintenance")}</h2> <p class="text-body-secondary">${escape_html("Run customer-facing refreshes and regenerate graphs and PDFs.")}</p> `);
+			$$renderer.push("<!--[-1-->");
+			$$renderer.push(`<!--]--> `);
 			$$renderer.push("<!--[-1-->");
 			$$renderer.push(`<!--]--> `);
 			$$renderer.push("<!--[-1-->");

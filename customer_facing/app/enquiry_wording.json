@@ -1,0 +1,467 @@
+[
+  {
+    "title": "Introduction and contact details",
+    "fields": [
+      {
+        "key": "kicker",
+        "label": "Introductory label",
+        "default": "Enquiries"
+      },
+      {
+        "key": "heading",
+        "label": "Form title",
+        "default": "Tell us what you need"
+      },
+      {
+        "key": "context_loading",
+        "label": "Context loading message",
+        "default": "Loading context..."
+      },
+      {
+        "key": "name_label",
+        "label": "Name label",
+        "default": "Name"
+      },
+      {
+        "key": "company_label",
+        "label": "Company label",
+        "default": "Company"
+      },
+      {
+        "key": "email_label",
+        "label": "Email label",
+        "default": "Email"
+      },
+      {
+        "key": "phone_label",
+        "label": "Phone label",
+        "default": "Phone number"
+      }
+    ]
+  },
+  {
+    "title": "Enquiry choices",
+    "fields": [
+      {
+        "key": "request_help",
+        "label": "Enquiry choice instructions",
+        "default": "Choose the route that best matches what you need. We’ll use the page context to keep the enquiry specific."
+      },
+      {
+        "key": "request_heading",
+        "label": "Enquiry choice heading",
+        "default": "How should we quote this?"
+      },
+      {
+        "key": "standard_title",
+        "label": "Standard title",
+        "default": "Quote this item"
+      },
+      {
+        "key": "standard_text",
+        "label": "Standard text",
+        "default": "Use the current product or series as the starting point."
+      },
+      {
+        "key": "tailored_title",
+        "label": "Tailored title",
+        "default": "Tailored product"
+      },
+      {
+        "key": "tailored_text",
+        "label": "Tailored text",
+        "default": "I need something that does not exist in the current catalogue."
+      },
+      {
+        "key": "unsure_title",
+        "label": "Unsure title",
+        "default": "Help me choose"
+      },
+      {
+        "key": "unsure_text",
+        "label": "Unsure text",
+        "default": "Answer a few quick questions and we’ll point you in the right direction."
+      }
+    ]
+  },
+  {
+    "title": "Help me choose",
+    "fields": [
+      {
+        "key": "helper_heading",
+        "label": "Help section heading",
+        "default": "Helpful questions"
+      },
+      {
+        "key": "helper_help",
+        "label": "Help section instructions",
+        "default": "Tell us a few basics and we’ll narrow the enquiry down for you."
+      },
+      {
+        "key": "helper_thing_label",
+        "label": "Equipment question",
+        "default": "What kind of thing are you looking for?"
+      },
+      {
+        "key": "helper_room_size_label",
+        "label": "Room or space question",
+        "default": "What size is your room or space?"
+      },
+      {
+        "key": "helper_three_phase_label",
+        "label": "Three-phase supply question",
+        "default": "Do you have three phase power?"
+      },
+      {
+        "key": "helper_select_placeholder",
+        "label": "Helper select placeholder",
+        "default": "-- choose option --"
+      },
+      {
+        "key": "helper_yes",
+        "label": "Helper yes",
+        "default": "Yes"
+      },
+      {
+        "key": "helper_no",
+        "label": "Helper no",
+        "default": "No"
+      },
+      {
+        "key": "helper_not_sure",
+        "label": "Helper not sure",
+        "default": "Not sure"
+      },
+      {
+        "key": "helper_constraints_label",
+        "label": "Constraints question",
+        "default": "Any other constraints or preferences?"
+      },
+      {
+        "key": "helper_thing_placeholder",
+        "label": "Helper thing placeholder",
+        "default": "Fan, silencer, controller, custom fabrication..."
+      },
+      {
+        "key": "helper_room_size_placeholder",
+        "label": "Helper room size placeholder",
+        "default": "Approximate floor area or dimensions"
+      },
+      {
+        "key": "helper_constraints_placeholder",
+        "label": "Helper constraints placeholder",
+        "default": "Noise, size, access, install limits..."
+      }
+    ]
+  },
+  {
+    "title": "Desired attributes",
+    "fields": [
+      {
+        "key": "attributes_heading",
+        "label": "Attributes section heading",
+        "default": "Desired attributes"
+      },
+      {
+        "key": "attributes_help",
+        "label": "Attributes section instructions",
+        "default": "We’ll suggest relevant attributes from the current product family, and you can adjust them as needed."
+      },
+      {
+        "key": "airflow_attribute_label",
+        "label": "Airflow attribute label",
+        "default": "Airflow"
+      },
+      {
+        "key": "airflow_attribute_help",
+        "label": "Airflow attribute help",
+        "default": "Duty point or flow target"
+      },
+      {
+        "key": "pressure_attribute_label",
+        "label": "Pressure attribute label",
+        "default": "Pressure"
+      },
+      {
+        "key": "pressure_attribute_help",
+        "label": "Pressure attribute help",
+        "default": "Static or total pressure"
+      },
+      {
+        "key": "power_attribute_label",
+        "label": "Power attribute label",
+        "default": "Power"
+      },
+      {
+        "key": "power_attribute_help",
+        "label": "Power attribute help",
+        "default": "Input or motor limit"
+      },
+      {
+        "key": "efficiency_attribute_label",
+        "label": "Efficiency attribute label",
+        "default": "Efficiency"
+      },
+      {
+        "key": "efficiency_attribute_help",
+        "label": "Efficiency attribute help",
+        "default": "Efficiency target or range"
+      },
+      {
+        "key": "noise_attribute_label",
+        "label": "Noise attribute label",
+        "default": "Noise"
+      },
+      {
+        "key": "noise_attribute_help",
+        "label": "Noise attribute help",
+        "default": "Acoustic constraints"
+      },
+      {
+        "key": "size_attribute_label",
+        "label": "Size attribute label",
+        "default": "Size"
+      },
+      {
+        "key": "size_attribute_help",
+        "label": "Size attribute help",
+        "default": "Envelope or fit"
+      },
+      {
+        "key": "temperature_attribute_label",
+        "label": "Temperature attribute label",
+        "default": "Temperature"
+      },
+      {
+        "key": "temperature_attribute_help",
+        "label": "Temperature attribute help",
+        "default": "Operating temperature"
+      },
+      {
+        "key": "mounting_attribute_label",
+        "label": "Mounting attribute label",
+        "default": "Mounting"
+      },
+      {
+        "key": "mounting_attribute_help",
+        "label": "Mounting attribute help",
+        "default": "Fixing or install style"
+      }
+    ]
+  },
+  {
+    "title": "Tailored specification",
+    "fields": [
+      {
+        "key": "tailored_heading",
+        "label": "Specification section heading",
+        "default": "Tailored specification"
+      },
+      {
+        "key": "tailored_help",
+        "label": "Specification section instructions",
+        "default": "Use these fields when the current catalogue item is not the right fit and you want a custom build or selection."
+      },
+      {
+        "key": "airflow_max_label",
+        "label": "Airflow max label",
+        "default": "Maximum airflow"
+      },
+      {
+        "key": "airflow_max_placeholder",
+        "label": "Airflow max placeholder",
+        "default": "e.g. 1800"
+      },
+      {
+        "key": "pressure_max_label",
+        "label": "Pressure max label",
+        "default": "Maximum pressure"
+      },
+      {
+        "key": "pressure_max_placeholder",
+        "label": "Pressure max placeholder",
+        "default": "e.g. 750"
+      },
+      {
+        "key": "power_limit_label",
+        "label": "Power limit label",
+        "default": "Maximum power"
+      },
+      {
+        "key": "power_limit_placeholder",
+        "label": "Power limit placeholder",
+        "default": "e.g. 2.2 kW"
+      },
+      {
+        "key": "efficiency_max_label",
+        "label": "Efficiency max label",
+        "default": "Efficiency requirement"
+      },
+      {
+        "key": "efficiency_max_placeholder",
+        "label": "Efficiency max placeholder",
+        "default": "e.g. 82%"
+      },
+      {
+        "key": "noise_max_label",
+        "label": "Noise max label",
+        "default": "Maximum noise"
+      },
+      {
+        "key": "noise_max_placeholder",
+        "label": "Noise max placeholder",
+        "default": "e.g. 65 dB(A)"
+      },
+      {
+        "key": "size_max_label",
+        "label": "Size max label",
+        "default": "Maximum dimensions"
+      },
+      {
+        "key": "size_max_placeholder",
+        "label": "Size max placeholder",
+        "default": "e.g. 900 × 600 × 500 mm"
+      },
+      {
+        "key": "temperature_max_label",
+        "label": "Temperature max label",
+        "default": "Maximum operating temperature"
+      },
+      {
+        "key": "temperature_max_placeholder",
+        "label": "Temperature max placeholder",
+        "default": "e.g. 60 °C"
+      },
+      {
+        "key": "mounting_requirement_label",
+        "label": "Mounting requirement label",
+        "default": "Mounting requirement"
+      },
+      {
+        "key": "mounting_requirement_placeholder",
+        "label": "Mounting requirement placeholder",
+        "default": "e.g. roof mounted"
+      }
+    ]
+  },
+  {
+    "title": "Notes, buttons, and confirmation",
+    "fields": [
+      {
+        "key": "footer_text",
+        "label": "Footer text",
+        "default": "Your enquiry will be sent directly to the Vent-Tech team."
+      },
+      {
+        "key": "submit_label",
+        "label": "Submit label",
+        "default": "Send enquiry"
+      },
+      {
+        "key": "notes_label",
+        "label": "Notes label",
+        "default": "Additional notes"
+      },
+      {
+        "key": "success_heading",
+        "label": "Success heading",
+        "default": "Your enquiry has been received"
+      },
+      {
+        "key": "success_text",
+        "label": "Success text",
+        "default": "We have saved your details and will send an email copy to you for your records."
+      },
+      {
+        "key": "cancel_label",
+        "label": "Cancel label",
+        "default": "Cancel"
+      },
+      {
+        "key": "close_label",
+        "label": "Close label",
+        "default": "Close"
+      },
+      {
+        "key": "notes_placeholder",
+        "label": "Notes placeholder",
+        "default": "Include application details, dimensions, target duty point, lead time, project size, or any constraints that will help us recommend the right solution."
+      }
+    ]
+  },
+  {
+    "title": "Context and status messages",
+    "fields": [
+      {
+        "key": "suggestions_label",
+        "label": "Suggestions label",
+        "default": "Suggested for this page"
+      },
+      {
+        "key": "sending_label",
+        "label": "Sending label",
+        "default": "Sending..."
+      },
+      {
+        "key": "error_text",
+        "label": "Error text",
+        "default": "We could not send your enquiry right now."
+      },
+      {
+        "key": "summary_enquiry_label",
+        "label": "Summary enquiry label",
+        "default": "Enquiry"
+      },
+      {
+        "key": "summary_item_label",
+        "label": "Summary item label",
+        "default": "Current item"
+      },
+      {
+        "key": "product_context_label",
+        "label": "Product context label",
+        "default": "Product"
+      },
+      {
+        "key": "series_context_label",
+        "label": "Series context label",
+        "default": "Series"
+      },
+      {
+        "key": "product_type_context_label",
+        "label": "Product type context label",
+        "default": "Product type"
+      },
+      {
+        "key": "airflow_context_label",
+        "label": "Airflow context label",
+        "default": "Airflow"
+      },
+      {
+        "key": "pressure_context_label",
+        "label": "Pressure context label",
+        "default": "Pressure"
+      },
+      {
+        "key": "no_suggestions_text",
+        "label": "No suggestions message",
+        "default": "No family-specific suggestions available."
+      },
+      {
+        "key": "context_title_fallback",
+        "label": "General page title",
+        "default": "Current page"
+      },
+      {
+        "key": "context_summary_fallback",
+        "label": "General page description",
+        "default": "Tell us what you need and we will help shape the right quote."
+      },
+      {
+        "key": "general_enquiry_label",
+        "label": "General enquiry label",
+        "default": "General enquiry"
+      }
+    ]
+  }
+]

@@ -1,6 +1,7 @@
 import { _ as escape_html, a as ensure_array_like, d as unsubscribe_stores, h as attr, l as store_get, o as head, t as attr_class } from "../../../chunks/server2.js";
 import "../../../chunks/utils.js";
-import { T as getSeries, g as getProducts, h as getProductTypes } from "../../../chunks/api.js";
+import { h as getProducts, m as getProductTypes, w as getSeries } from "../../../chunks/api.js";
+import { t as JobProgressPanel } from "../../../chunks/JobProgressPanel.js";
 import { t as auth } from "../../../chunks/auth.js";
 import { t as afterNavigate } from "../../../chunks/navigation.js";
 import { n as onDestroy } from "../../../chunks/index-server.js";
@@ -13,6 +14,7 @@ function _page($$renderer, $$props) {
 		const DEFAULT_PRODUCT_TYPE_KEY = "fan";
 		const NEW_SERIES_SELECTION = "new";
 		let workbookFiles = [];
+		let workbookJob = null;
 		let downsampleImportedCurves = false;
 		let autoScaleOverlays = false;
 		let downsamplePointCount = 5;
@@ -310,6 +312,11 @@ function _page($$renderer, $$props) {
 		if (selectedWorkbookSeriesId === NEW_SERIES_SELECTION) $$renderer.push(`<!--[0--><input class="form-control mt-2" type="text"${attr("value", selectedWorkbookSeriesName)} placeholder="New series name" aria-label="New default series name"/>`);
 		else $$renderer.push("<!--[-1-->");
 		$$renderer.push(`<!--]--> <div class="form-text">Sheets can inherit this series or override it individually in the dry run.</div></div></div></div></div> <div class="d-flex flex-wrap gap-2 mt-3"><button class="btn btn-outline-secondary" type="button"${attr("disabled", workbookFiles.length === 0, true)}>${escape_html("Analyse Workbook")}</button> <button class="btn btn-primary" type="button"${attr("disabled", workbookFiles.length === 0, true)}>${escape_html("Run Import")}</button></div> `);
+		JobProgressPanel($$renderer, {
+			job: workbookJob,
+			label: "Workbook processing"
+		});
+		$$renderer.push(`<!----> `);
 		$$renderer.push("<!--[-1-->");
 		$$renderer.push(`<!--]--></div></div> `);
 		$$renderer.push("<!--[-1-->");

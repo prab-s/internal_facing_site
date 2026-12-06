@@ -4,36 +4,36 @@
       <form id="quoteRequestForm" class="quote-request-form" data-quote-request-form data-quote-request-email="{{ site_contact.admin_email }}">
         <div class="modal-header">
           <div>
-            <p class="section-kicker text-uppercase fw-semibold mb-1">{{ enquiry_cms.kicker or 'Enquiries' }}</p>
-            <h2 class="modal-title h4 mb-0" id="quoteRequestModalLabel">{{ enquiry_cms.heading or 'Tell us what you need' }}</h2>
+            <p class="section-kicker text-uppercase fw-semibold mb-1">{{ enquiry_cms['kicker'] }}</p>
+            <h2 class="modal-title h4 mb-0" id="quoteRequestModalLabel">{{ enquiry_cms['heading'] }}</h2>
           </div>
-          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ enquiry_cms['close_label'] }}"></button>
         </div>
 
         <div class="modal-body">
           <div class="alert alert-danger d-none mb-3" role="alert" data-quote-request-status></div>
           <div class="quote-request-context mb-4">
             <!-- <div class="quote-request-context__eyebrow">Current page</div> -->
-            <div class="quote-request-context__title" data-quote-request-context-title>{{ enquiry_cms.context_loading or 'Loading context...' }}</div>
+            <div class="quote-request-context__title" data-quote-request-context-title>{{ enquiry_cms['context_loading'] }}</div>
             <p class="quote-request-context__summary mb-0" data-quote-request-context-summary></p>
             <div class="quote-request-context__chips mt-3" data-quote-request-context-chips></div>
           </div>
 
           <div class="row g-3 mb-4">
             <div class="col-md-6">
-              <label class="form-label" for="quoteRequestName">{{ enquiry_cms.name_label or 'Name' }}</label>
+              <label class="form-label" for="quoteRequestName">{{ enquiry_cms['name_label'] }}</label>
               <input class="form-control" id="quoteRequestName" name="name" autocomplete="name" required>
             </div>
             <div class="col-md-6">
-              <label class="form-label" for="quoteRequestCompany">{{ enquiry_cms.company_label or 'Company' }}</label>
+              <label class="form-label" for="quoteRequestCompany">{{ enquiry_cms['company_label'] }}</label>
               <input class="form-control" id="quoteRequestCompany" name="company" autocomplete="organization">
             </div>
             <div class="col-md-6">
-              <label class="form-label" for="quoteRequestEmail">{{ enquiry_cms.email_label or 'Email' }}</label>
+              <label class="form-label" for="quoteRequestEmail">{{ enquiry_cms['email_label'] }}</label>
               <input class="form-control" id="quoteRequestEmail" name="email" type="email" autocomplete="email" required>
             </div>
             <div class="col-md-6">
-              <label class="form-label" for="quoteRequestPhone">{{ enquiry_cms.phone_label or 'Phone number' }}</label>
+              <label class="form-label" for="quoteRequestPhone">{{ enquiry_cms['phone_label'] }}</label>
               <input class="form-control" id="quoteRequestPhone" name="phone" autocomplete="tel">
             </div>
           </div>
@@ -41,32 +41,32 @@
           <div class="quote-request-section mb-4">
             <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-2">
               <div>
-                <div class="quote-request-section__title">{{ enquiry_cms.request_heading or 'How should we quote this?' }}</div>
-                <p class="quote-request-section__help mb-0">{{ enquiry_cms.request_help or 'Choose the route that best matches what you need. We’ll use the page context to keep the enquiry specific.' }}</p>
+                <div class="quote-request-section__title">{{ enquiry_cms['request_heading'] }}</div>
+                <p class="quote-request-section__help mb-0">{{ enquiry_cms['request_help'] }}</p>
               </div>
             </div>
             <div class="row g-3" data-quote-request-options>
               <div class="col-md-4" data-quote-request-standard-option>
-                {% set option = (enquiry_cms.request_options or [])[0] %}<label class="quote-request-option-card h-100">
+                <label class="quote-request-option-card h-100">
                   <input class="quote-request-option-card__input" type="radio" name="request_type" value="standard" checked>
-                  <span class="quote-request-option-card__body"><span class="quote-request-option-card__title">{{ option.title if option else 'Quote this item' }}</span><span class="quote-request-option-card__text">{{ option.text if option else 'Use the current product or series as the starting point.' }}</span></span>
+                  <span class="quote-request-option-card__body"><span class="quote-request-option-card__title">{{ enquiry_cms['standard_title'] }}</span><span class="quote-request-option-card__text">{{ enquiry_cms['standard_text'] }}</span></span>
                 </label>
               </div>
               <div class="col-md-4" data-quote-request-option="tailored">
-                {% set option = (enquiry_cms.request_options or [])[1] %}<label class="quote-request-option-card h-100">
+                <label class="quote-request-option-card h-100">
                   <input class="quote-request-option-card__input" type="radio" name="request_type" value="tailored">
                   <span class="quote-request-option-card__body">
-                    <span class="quote-request-option-card__title">{{ option.title if option else 'Tailored product' }}</span>
-                    <span class="quote-request-option-card__text">{{ option.text if option else 'I need something that does not exist in the current catalogue.' }}</span>
+                    <span class="quote-request-option-card__title">{{ enquiry_cms['tailored_title'] }}</span>
+                    <span class="quote-request-option-card__text">{{ enquiry_cms['tailored_text'] }}</span>
                   </span>
                 </label>
               </div>
               <div class="col-md-4" data-quote-request-option="unsure">
-                {% set option = (enquiry_cms.request_options or [])[2] %}<label class="quote-request-option-card h-100">
+                <label class="quote-request-option-card h-100">
                   <input class="quote-request-option-card__input" type="radio" name="request_type" value="unsure">
                   <span class="quote-request-option-card__body">
-                    <span class="quote-request-option-card__title">{{ option.title if option else 'Help me choose' }}</span>
-                    <span class="quote-request-option-card__text">{{ option.text if option else 'Answer a few quick questions and we’ll point you in the right direction.' }}</span>
+                    <span class="quote-request-option-card__title">{{ enquiry_cms['unsure_title'] }}</span>
+                    <span class="quote-request-option-card__text">{{ enquiry_cms['unsure_text'] }}</span>
                   </span>
                 </label>
               </div>
@@ -76,31 +76,31 @@
           <div class="quote-request-section quote-request-helper mb-4 d-none" data-quote-request-helper>
             <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-2">
               <div>
-                <div class="quote-request-section__title">Helpful questions</div>
-                <p class="quote-request-section__help mb-0">Tell us a few basics and we’ll narrow the enquiry down for you.</p>
+                <div class="quote-request-section__title">{{ enquiry_cms['helper_heading'] }}</div>
+                <p class="quote-request-section__help mb-0">{{ enquiry_cms['helper_help'] }}</p>
               </div>
             </div>
             <div class="row g-3">
               <div class="col-md-6">
-                <label class="form-label" for="quoteRequestHelperThing">What kind of thing are you looking for?</label>
-                <input class="form-control" id="quoteRequestHelperThing" name="helper_thing" placeholder="Fan, silencer, controller, custom fabrication...">
+                <label class="form-label" for="quoteRequestHelperThing">{{ enquiry_cms['helper_thing_label'] }}</label>
+                <input class="form-control" id="quoteRequestHelperThing" name="helper_thing" placeholder="{{ enquiry_cms['helper_thing_placeholder'] }}">
               </div>
               <div class="col-md-6">
-                <label class="form-label" for="quoteRequestHelperRoomSize">What size is your room or space?</label>
-                <input class="form-control" id="quoteRequestHelperRoomSize" name="helper_room_size" placeholder="Approximate floor area or dimensions">
+                <label class="form-label" for="quoteRequestHelperRoomSize">{{ enquiry_cms['helper_room_size_label'] }}</label>
+                <input class="form-control" id="quoteRequestHelperRoomSize" name="helper_room_size" placeholder="{{ enquiry_cms['helper_room_size_placeholder'] }}">
               </div>
               <div class="col-md-6">
-                <label class="form-label" for="quoteRequestHelperThreePhase">Do you have three phase power?</label>
+                <label class="form-label" for="quoteRequestHelperThreePhase">{{ enquiry_cms['helper_three_phase_label'] }}</label>
                 <select class="form-select" id="quoteRequestHelperThreePhase" name="helper_three_phase">
-                  <option value="">-- choose option --</option>
-                  <option value="yes">Yes</option>
-                  <option value="no">No</option>
-                  <option value="not-sure">Not sure</option>
+                  <option value="">{{ enquiry_cms['helper_select_placeholder'] }}</option>
+                  <option value="yes">{{ enquiry_cms['helper_yes'] }}</option>
+                  <option value="no">{{ enquiry_cms['helper_no'] }}</option>
+                  <option value="not-sure">{{ enquiry_cms['helper_not_sure'] }}</option>
                 </select>
               </div>
               <div class="col-md-6">
-                <label class="form-label" for="quoteRequestHelperConstraints">Any other constraints or preferences?</label>
-                <input class="form-control" id="quoteRequestHelperConstraints" name="helper_constraints" placeholder="Noise, size, access, install limits...">
+                <label class="form-label" for="quoteRequestHelperConstraints">{{ enquiry_cms['helper_constraints_label'] }}</label>
+                <input class="form-control" id="quoteRequestHelperConstraints" name="helper_constraints" placeholder="{{ enquiry_cms['helper_constraints_placeholder'] }}">
               </div>
             </div>
           </div>
@@ -108,8 +108,8 @@
           <div class="quote-request-section mb-4" data-quote-request-attributes-section>
             <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-2">
               <div>
-                <div class="quote-request-section__title">Desired attributes</div>
-                <p class="quote-request-section__help mb-0">We’ll suggest relevant attributes from the current product family, and you can adjust them as needed.</p>
+                <div class="quote-request-section__title">{{ enquiry_cms['attributes_heading'] }}</div>
+                <p class="quote-request-section__help mb-0">{{ enquiry_cms['attributes_help'] }}</p>
               </div>
             </div>
             <div class="quote-request-suggestions mb-3" data-quote-request-suggestions></div>
@@ -117,57 +117,57 @@
               <label class="quote-request-attribute-card">
                 <input class="quote-request-attribute-card__input" type="checkbox" value="airflow" id="quoteAttrAirflow" name="attributes">
                 <span class="quote-request-attribute-card__body">
-                  <span class="quote-request-attribute-card__title">Airflow</span>
-                  <span class="quote-request-attribute-card__text">Duty point or flow target</span>
+                  <span class="quote-request-attribute-card__title">{{ enquiry_cms['airflow_attribute_label'] }}</span>
+                  <span class="quote-request-attribute-card__text">{{ enquiry_cms['airflow_attribute_help'] }}</span>
                 </span>
               </label>
               <label class="quote-request-attribute-card">
                 <input class="quote-request-attribute-card__input" type="checkbox" value="pressure" id="quoteAttrPressure" name="attributes">
                 <span class="quote-request-attribute-card__body">
-                  <span class="quote-request-attribute-card__title">Pressure</span>
-                  <span class="quote-request-attribute-card__text">Static or total pressure</span>
+                  <span class="quote-request-attribute-card__title">{{ enquiry_cms['pressure_attribute_label'] }}</span>
+                  <span class="quote-request-attribute-card__text">{{ enquiry_cms['pressure_attribute_help'] }}</span>
                 </span>
               </label>
               <label class="quote-request-attribute-card">
                 <input class="quote-request-attribute-card__input" type="checkbox" value="power" id="quoteAttrPower" name="attributes">
                 <span class="quote-request-attribute-card__body">
-                  <span class="quote-request-attribute-card__title">Power</span>
-                  <span class="quote-request-attribute-card__text">Input or motor limit</span>
+                  <span class="quote-request-attribute-card__title">{{ enquiry_cms['power_attribute_label'] }}</span>
+                  <span class="quote-request-attribute-card__text">{{ enquiry_cms['power_attribute_help'] }}</span>
                 </span>
               </label>
               <label class="quote-request-attribute-card">
                 <input class="quote-request-attribute-card__input" type="checkbox" value="efficiency" id="quoteAttrEfficiency" name="attributes">
                 <span class="quote-request-attribute-card__body">
-                  <span class="quote-request-attribute-card__title">Efficiency</span>
-                  <span class="quote-request-attribute-card__text">Efficiency target or range</span>
+                  <span class="quote-request-attribute-card__title">{{ enquiry_cms['efficiency_attribute_label'] }}</span>
+                  <span class="quote-request-attribute-card__text">{{ enquiry_cms['efficiency_attribute_help'] }}</span>
                 </span>
               </label>
               <label class="quote-request-attribute-card">
                 <input class="quote-request-attribute-card__input" type="checkbox" value="noise" id="quoteAttrNoise" name="attributes">
                 <span class="quote-request-attribute-card__body">
-                  <span class="quote-request-attribute-card__title">Noise</span>
-                  <span class="quote-request-attribute-card__text">Acoustic constraints</span>
+                  <span class="quote-request-attribute-card__title">{{ enquiry_cms['noise_attribute_label'] }}</span>
+                  <span class="quote-request-attribute-card__text">{{ enquiry_cms['noise_attribute_help'] }}</span>
                 </span>
               </label>
               <label class="quote-request-attribute-card">
                 <input class="quote-request-attribute-card__input" type="checkbox" value="size" id="quoteAttrSize" name="attributes">
                 <span class="quote-request-attribute-card__body">
-                  <span class="quote-request-attribute-card__title">Size</span>
-                  <span class="quote-request-attribute-card__text">Envelope or fit</span>
+                  <span class="quote-request-attribute-card__title">{{ enquiry_cms['size_attribute_label'] }}</span>
+                  <span class="quote-request-attribute-card__text">{{ enquiry_cms['size_attribute_help'] }}</span>
                 </span>
               </label>
               <label class="quote-request-attribute-card">
                 <input class="quote-request-attribute-card__input" type="checkbox" value="temperature" id="quoteAttrTemperature" name="attributes">
                 <span class="quote-request-attribute-card__body">
-                  <span class="quote-request-attribute-card__title">Temperature</span>
-                  <span class="quote-request-attribute-card__text">Operating temperature</span>
+                  <span class="quote-request-attribute-card__title">{{ enquiry_cms['temperature_attribute_label'] }}</span>
+                  <span class="quote-request-attribute-card__text">{{ enquiry_cms['temperature_attribute_help'] }}</span>
                 </span>
               </label>
               <label class="quote-request-attribute-card">
                 <input class="quote-request-attribute-card__input" type="checkbox" value="mounting" id="quoteAttrMounting" name="attributes">
                 <span class="quote-request-attribute-card__body">
-                  <span class="quote-request-attribute-card__title">Mounting</span>
-                  <span class="quote-request-attribute-card__text">Fixing or install style</span>
+                  <span class="quote-request-attribute-card__title">{{ enquiry_cms['mounting_attribute_label'] }}</span>
+                  <span class="quote-request-attribute-card__text">{{ enquiry_cms['mounting_attribute_help'] }}</span>
                 </span>
               </label>
             </div>
@@ -176,67 +176,67 @@
           <div class="quote-request-section quote-request-tailored-fields mb-4" data-quote-request-tailored-fields>
             <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-2">
               <div>
-                <div class="quote-request-section__title">Tailored specification</div>
-                <p class="quote-request-section__help mb-0">Use these fields when the current catalogue item is not the right fit and you want a custom build or selection.</p>
+                <div class="quote-request-section__title">{{ enquiry_cms['tailored_heading'] }}</div>
+                <p class="quote-request-section__help mb-0">{{ enquiry_cms['tailored_help'] }}</p>
               </div>
             </div>
             <div class="row g-3">
               <div class="col-md-6 d-none" data-tailored-requirement="airflow">
-                <label class="form-label" for="quoteRequestAirflowMax">Maximum airflow</label>
-                <input class="form-control" id="quoteRequestAirflowMax" name="airflow_max" inputmode="decimal" placeholder="e.g. 1800">
+                <label class="form-label" for="quoteRequestAirflowMax">{{ enquiry_cms['airflow_max_label'] }}</label>
+                <input class="form-control" id="quoteRequestAirflowMax" name="airflow_max" inputmode="decimal" placeholder="{{ enquiry_cms['airflow_max_placeholder'] }}">
               </div>
               <div class="col-md-6 d-none" data-tailored-requirement="pressure">
-                <label class="form-label" for="quoteRequestPressureMax">Maximum pressure</label>
-                <input class="form-control" id="quoteRequestPressureMax" name="pressure_max" inputmode="decimal" placeholder="e.g. 750">
+                <label class="form-label" for="quoteRequestPressureMax">{{ enquiry_cms['pressure_max_label'] }}</label>
+                <input class="form-control" id="quoteRequestPressureMax" name="pressure_max" inputmode="decimal" placeholder="{{ enquiry_cms['pressure_max_placeholder'] }}">
               </div>
               <div class="col-md-6 d-none" data-tailored-requirement="power">
-                <label class="form-label" for="quoteRequestPowerLimit">Maximum power</label>
-                <input class="form-control" id="quoteRequestPowerLimit" name="power_limit" inputmode="decimal" placeholder="e.g. 2.2 kW">
+                <label class="form-label" for="quoteRequestPowerLimit">{{ enquiry_cms['power_limit_label'] }}</label>
+                <input class="form-control" id="quoteRequestPowerLimit" name="power_limit" inputmode="decimal" placeholder="{{ enquiry_cms['power_limit_placeholder'] }}">
               </div>
               <div class="col-md-6 d-none" data-tailored-requirement="efficiency">
-                <label class="form-label" for="quoteRequestEfficiencyMax">Efficiency requirement</label>
-                <input class="form-control" id="quoteRequestEfficiencyMax" name="efficiency_max" inputmode="decimal" placeholder="e.g. 82%">
+                <label class="form-label" for="quoteRequestEfficiencyMax">{{ enquiry_cms['efficiency_max_label'] }}</label>
+                <input class="form-control" id="quoteRequestEfficiencyMax" name="efficiency_max" inputmode="decimal" placeholder="{{ enquiry_cms['efficiency_max_placeholder'] }}">
               </div>
               <div class="col-md-6 d-none" data-tailored-requirement="noise">
-                <label class="form-label" for="quoteRequestNoiseMax">Maximum noise</label>
-                <input class="form-control" id="quoteRequestNoiseMax" name="noise_max" inputmode="decimal" placeholder="e.g. 65 dB(A)">
+                <label class="form-label" for="quoteRequestNoiseMax">{{ enquiry_cms['noise_max_label'] }}</label>
+                <input class="form-control" id="quoteRequestNoiseMax" name="noise_max" inputmode="decimal" placeholder="{{ enquiry_cms['noise_max_placeholder'] }}">
               </div>
               <div class="col-md-6 d-none" data-tailored-requirement="size">
-                <label class="form-label" for="quoteRequestSizeMax">Maximum dimensions</label>
-                <input class="form-control" id="quoteRequestSizeMax" name="size_max" placeholder="e.g. 900 × 600 × 500 mm">
+                <label class="form-label" for="quoteRequestSizeMax">{{ enquiry_cms['size_max_label'] }}</label>
+                <input class="form-control" id="quoteRequestSizeMax" name="size_max" placeholder="{{ enquiry_cms['size_max_placeholder'] }}">
               </div>
               <div class="col-md-6 d-none" data-tailored-requirement="temperature">
-                <label class="form-label" for="quoteRequestTemperatureMax">Maximum operating temperature</label>
-                <input class="form-control" id="quoteRequestTemperatureMax" name="temperature_max" inputmode="decimal" placeholder="e.g. 60 °C">
+                <label class="form-label" for="quoteRequestTemperatureMax">{{ enquiry_cms['temperature_max_label'] }}</label>
+                <input class="form-control" id="quoteRequestTemperatureMax" name="temperature_max" inputmode="decimal" placeholder="{{ enquiry_cms['temperature_max_placeholder'] }}">
               </div>
               <div class="col-md-6 d-none" data-tailored-requirement="mounting">
-                <label class="form-label" for="quoteRequestMountingRequirement">Mounting requirement</label>
-                <input class="form-control" id="quoteRequestMountingRequirement" name="mounting_requirement" placeholder="e.g. roof mounted">
+                <label class="form-label" for="quoteRequestMountingRequirement">{{ enquiry_cms['mounting_requirement_label'] }}</label>
+                <input class="form-control" id="quoteRequestMountingRequirement" name="mounting_requirement" placeholder="{{ enquiry_cms['mounting_requirement_placeholder'] }}">
               </div>
             </div>
           </div>
 
           <div class="mb-0">
-            <label class="form-label" for="quoteRequestNotes">Additional notes</label>
-            <textarea class="form-control" id="quoteRequestNotes" name="short_notes" rows="6" placeholder="Include application details, dimensions, target duty point, lead time, project size, or any constraints that will help us recommend the right solution."></textarea>
+            <label class="form-label" for="quoteRequestNotes">{{ enquiry_cms['notes_label'] }}</label>
+            <textarea class="form-control" id="quoteRequestNotes" name="short_notes" rows="6" placeholder="{{ enquiry_cms['notes_placeholder'] }}"></textarea>
           </div>
 
           <input type="text" class="d-none" name="website" tabindex="-1" autocomplete="off" aria-hidden="true" hidden>
           <section class="quote-request-confirmation d-none" data-quote-request-confirmation aria-live="polite">
             <div class="alert alert-success mb-3">
-              <h3 class="h5 mb-1">Your enquiry has been received</h3>
-              <p class="mb-0">We have saved your details and will send an email copy to you for your records.</p>
+              <h3 class="h5 mb-1">{{ enquiry_cms['success_heading'] }}</h3>
+              <p class="mb-0">{{ enquiry_cms['success_text'] }}</p>
             </div>
             <div class="quote-request-confirmation__summary" data-quote-request-confirmation-summary></div>
           </section>
         </div>
 
         <div class="modal-footer d-flex flex-wrap justify-content-between gap-2">
-          <div class="small text-muted">{{ enquiry_cms.footer_text or 'Your enquiry will be sent directly to the Vent-Tech team.' }}</div>
+          <div class="small text-muted">{{ enquiry_cms['footer_text'] }}</div>
           <div class="d-flex gap-2">
-            <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
-            <button type="submit" class="btn btn-primary" data-quote-request-submit>{{ enquiry_cms.submit_label or 'Send enquiry' }}</button>
-            <button type="button" class="btn btn-primary d-none" data-quote-request-confirmation-ok>Close</button>
+            <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ enquiry_cms['cancel_label'] }}</button>
+            <button type="submit" class="btn btn-primary" data-quote-request-submit>{{ enquiry_cms['submit_label'] }}</button>
+            <button type="button" class="btn btn-primary d-none" data-quote-request-confirmation-ok>{{ enquiry_cms['close_label'] }}</button>
           </div>
         </div>
       </form>

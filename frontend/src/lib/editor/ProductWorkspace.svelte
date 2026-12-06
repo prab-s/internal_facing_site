@@ -1,4 +1,5 @@
 <script>
+  import { floatingEditorPanel } from '#lib/editor/floatingEditorPanel.js';
   import { onDestroy, onMount, tick } from "svelte";
   import { beforeNavigate, goto } from "$app/navigation";
   import {
@@ -36,6 +37,7 @@
     deleteProductImage,
   } from "#lib/api.js";
   import { simplifyCurve, createGraphReference, moveOverlayPoint } from "#lib/graphImport.js";
+  import { rememberProductChooserState, takeProductChooserState } from "#lib/editor/productChooserState.js";
   import ECharts from "#lib/ECharts.svelte";
   import { buildSmoothedCurveSamples } from "#lib/fullChart.js";
   import GraphPointPagination from "#lib/editor/GraphPointPagination.svelte";
@@ -74,9 +76,12 @@
   export let initialSeriesId = "";
   export let initialSelectionOnly = false;
 
-  let products = [];
-  let productTypes = [];
-  let seriesRecords = [];
+  const restoredChooser = initialSelectionOnly
+    ? takeProductChooserState(initialProductId)
+    : null;
+  let products = restoredChooser?.products ?? [];
+  let productTypes = restoredChooser?.productTypes ?? [];
+  let seriesRecords = restoredChooser?.seriesRecords ?? [];
   let templateRegistry = { product_templates: [], series_templates: [] };
   let selectedProductId = null;
   let currentProduct = null;
@@ -98,6 +103,7 @@
   let successMessages = [];
   let successToastKey = 0;
   let productImages = [];
+  $: imageSeries = seriesRecords.find((series) => Number(series.id) === Number(productForm.series_id));
   let pendingImageFiles = [];
   let rpmPointSort = { column: null, direction: "asc" };
   let chartAddTarget = "";
@@ -125,8 +131,8 @@
   let managementMode = "";
   let selectedManageProductTypeId = "";
   let selectedManageSeriesId = "";
-  let editExistingProductTypeKey = "";
-  let editExistingSeriesId = "";
+  let editExistingProductTypeKey = restoredChooser?.productTypeKey ?? "";
+  let editExistingSeriesId = restoredChooser?.seriesId ?? "";
   let createTemplateSelectionSource = {
     printed: "auto",
     online: "auto",
@@ -3873,25 +3879,18 @@
       loadProducts(),
       loadProductTypes(),
       loadSeries(),
-      loadTemplates(),
     ]);
+    void loadTemplates();
 
-    if (selectedProductId && initialSelectionOnly) {
-      // This return-to-selection flow waits for metadata so both dropdowns
-      // can be restored from the product that was just edited.
+    if (selectedProductId && initialSelectionOnly && !restoredChooser) {
+      // Direct links have no navigation handoff. The list metadata is enough
+      // to restore all dropdowns; templates and product details are unrelated.
       await metadataPromise;
       const selectedProduct = products.find(
         (product) => Number(product.id) === Number(selectedProductId),
       );
       if (selectedProduct) {
         syncEditExistingFiltersFromProduct(selectedProduct);
-      }
-      try {
-        const selectedProductDetail = await getProduct(selectedProductId);
-        syncEditExistingFiltersFromProduct(selectedProductDetail);
-      } catch (e) {
-        // The list response is still sufficient to restore the selection if
-        // the detail request is unavailable.
       }
       if (initialSeriesId) {
         editExistingSeriesId = Number(initialSeriesId);
@@ -3945,6 +3944,7 @@
           normalizeOptionalColor(
             graphStyleForm.band_graph_permissible_label_color,
           ) || null,
+        override_series_image: productForm.override_series_image ?? false,
         parameter_groups: serializeParameterGroups(),
         fan_acoustic_table: serializeFanAcousticTable(),
       };
@@ -4015,6 +4015,7 @@
     editingProductId = product.id;
     resetProductDescriptionSections(product);
     productForm = {
+      override_series_image: product.override_series_image ?? false,
       model: product.model,
       product_type_key: product.product_type_key || "fan",
       series_id: product.series_id ?? null,
@@ -4070,6 +4071,17 @@
       const seriesQuery = seriesId
         ? `&series=${encodeURIComponent(String(seriesId))}`
         : "";
+      rememberProductChooserState({
+        product: {
+          ...(products.find((product) => Number(product.id) === Number(productId)) || {}),
+          ...currentProduct,
+          id: productId,
+          series_id: seriesId || null,
+        },
+        products,
+        productTypes,
+        seriesRecords,
+      });
       goto(
         `/editor/edit?product=${encodeURIComponent(String(productId))}${seriesQuery}&selectionOnly=1`,
       );
@@ -4857,27 +4869,20 @@
   }
 </script>
 
-{#if error}
-  <div class="alert alert-danger editor-error" role="alert" aria-live="assertive">
-    {error}
-  </div>
-{/if}
-
-{#if successMessages.length}
-  <div
-    class="success-toast shadow-lg"
-    role="status"
-    aria-live="polite"
-    aria-atomic="true"
-  >
-    <div class="alert alert-success mb-0 success-toast-alert">
-      {#each successMessages as message}
-        <div>{message}</div>
-      {/each}
-      {#key successToastKey}
-        <div class="success-toast-progress"></div>
-      {/key}
-    </div>
+{#if error || successMessages.length}
+  <div use:floatingEditorPanel={'top'}>
+    {#if error}
+      <div class="alert alert-danger d-flex align-items-start gap-3" role="alert">
+        <div class="flex-grow-1">{error}</div>
+        <button class="btn-close flex-shrink-0" aria-label="Dismiss error" on:click={() => error = ''}></button>
+      </div>
+    {/if}
+    {#if successMessages.length}
+      <div class="alert alert-success d-flex align-items-start gap-3" role="status">
+        <div class="flex-grow-1">{#each successMessages as message}<div>{message}</div>{/each}</div>
+        <button class="btn-close flex-shrink-0" aria-label="Dismiss notification" on:click={clearSuccessToast}></button>
+      </div>
+    {/if}
   </div>
 {/if}
 
@@ -4911,7 +4916,7 @@
 {/if}
 
 {#if mode !== "select"}
-  <div class="editor-action-bar shadow-sm rounded-3 mb-3">
+  <div use:floatingEditorPanel={'bottom'} role="region" aria-label="Product editor actions">
     <div
       class="d-flex flex-wrap align-items-center justify-content-between gap-2"
     >
@@ -6435,6 +6440,28 @@
               description="Manage product images, exports, and band-graph styling."
               bind:open={editMediaAssetsOpen}
             >
+              {#if imageSeries?.share_primary_image}
+                <div class="mb-3">
+                  <h3 class="h6">Primary image</h3>
+                  <div class="d-flex align-items-center gap-3">
+                    <label for="product-image-override" class:fw-bold={!productForm.override_series_image} class:text-body-secondary={productForm.override_series_image}>Use series image</label>
+                    <div class="form-check form-switch m-0">
+                      <input id="product-image-override" class="form-check-input" type="checkbox" role="switch" aria-label="Use this product’s own primary image instead of the series image" bind:checked={productForm.override_series_image} />
+                    </div>
+                    <label for="product-image-override" class:fw-bold={productForm.override_series_image} class:text-body-secondary={!productForm.override_series_image}>Use product’s own image</label>
+                  </div>
+                  {#if !productForm.override_series_image}
+                    <p class="small mt-2">Using the primary image from {imageSeries.name}. Changes to that series image automatically apply here. Your own product images below are preserved.</p>
+                    {#if imageSeries.primary_series_image_url}<img src={imageSeries.primary_series_image_url} alt="Primary image inherited from {imageSeries.name}" style="max-width:240px;max-height:180px;object-fit:contain" />{:else}<p>No primary image has been selected for {imageSeries.name}.</p>{/if}
+                  {:else}
+                    <p class="small mt-2">Using the first image in Product images below. Changes to the series image do not apply to this product.</p>
+                    {#if productImages[0]}<img src={productImages[0].url} alt="This product’s primary image" style="max-width:240px;max-height:180px;object-fit:contain" />{:else}<p class="small">No product primary image selected. Upload an image below.</p>{/if}
+                  {/if}
+                  {#if Boolean(productForm.override_series_image) !== Boolean(currentProduct?.override_series_image) || String(productForm.series_id || '') !== String(currentProduct?.series_id || '')}
+                    <p class="small text-warning mt-2" role="status">Unsaved image settings — save the product to apply this selection.</p>
+                  {/if}
+                </div>
+              {/if}
               <ProductMediaPanel
                 bind:pendingImageFiles
                 {productForm}
@@ -7439,57 +7466,6 @@
 {/if}
 
 <style>
-  .success-toast {
-    position: fixed;
-    top: 5.75rem;
-    left: 50%;
-    transform: translateX(-50%);
-    width: min(42rem, calc(100vw - 2rem));
-    z-index: 1080;
-    pointer-events: none;
-  }
-
-  .success-toast-alert {
-    position: relative;
-    overflow: hidden;
-    padding-bottom: 1rem;
-  }
-
-  .success-toast-progress {
-    position: absolute;
-    left: 0;
-    bottom: 0;
-    width: 100%;
-    height: 0.25rem;
-    background: rgba(25, 135, 84, 0.55);
-    transform-origin: left center;
-    animation: success-toast-countdown 3s linear forwards;
-  }
-
-  @keyframes success-toast-countdown {
-    from {
-      transform: scaleX(1);
-    }
-
-    to {
-      transform: scaleX(0);
-    }
-  }
-
-  .editor-action-bar {
-    position: sticky;
-    top: 4.75rem;
-    z-index: 1030;
-    padding: 0.75rem 1rem;
-    background: color-mix(
-      in srgb,
-      var(--bs-body-bg) 92%,
-      var(--bs-secondary-bg) 8%
-    );
-    border: 1px solid var(--bs-border-color);
-    backdrop-filter: blur(8px);
-  }
-
   .spec-group-toggle {
     font-size: 0.95rem;
   }
