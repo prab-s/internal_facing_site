@@ -6377,6 +6377,10 @@ def _append_product_type_series_pdfs(
     for index, series_base_path in enumerate(series_base_paths, start=1):
         if progress_callback:
             progress_callback(f"Appending series PDF {index} of {total}", index, total)
+        # The first cover belongs on the left (even one-based page number).
+        if current_page_count % 2 == 0:
+            writer.add_blank_page(width=SEPARATOR_PAGE_WIDTH_PT, height=SEPARATOR_PAGE_HEIGHT_PT)
+            current_page_count += 1
         current_page_count += _append_pdf_pages(writer, series_base_path)
     return current_page_count
 
@@ -6540,7 +6544,7 @@ def render_product_type_intro_with_page_ranges(
         series_page_count = int(summary.get("page_count") or 0)
         summary["buffer_page"] = 0
 
-        if series_page_count > 0 and current_page_count % 2 == 1:
+        if series_page_count > 0 and current_page_count % 2 == 0:
             current_page_count += 1
             summary["buffer_page"] = current_page_count
 
@@ -6649,10 +6653,6 @@ def build_product_type_pdf_base(product_type: ProductType, temp_dir: Path, progr
     merged_writer = PdfWriter()
     current_page_count = _append_pdf_pages(merged_writer, intro_base_path)
 
-    if series_summaries and current_page_count % 2 == 1:
-        merged_writer.add_blank_page(width=SEPARATOR_PAGE_WIDTH_PT, height=SEPARATOR_PAGE_HEIGHT_PT)
-        current_page_count += 1
-
     if series_summaries:
         current_page_count = _append_product_type_series_pdfs(
             merged_writer,
@@ -6693,10 +6693,11 @@ def build_product_type_pdf_context_metadata(product_type: ProductType, temp_dir:
     )
 
     current_page_count = intro_page_count
-    if series_summaries and current_page_count % 2 == 1:
-        current_page_count += 1
     for summary in series_summaries:
-        current_page_count += int(summary.get("page_count") or 0)
+        page_count = int(summary.get("page_count") or 0)
+        if page_count and current_page_count % 2 == 0:
+            current_page_count += 1
+        current_page_count += page_count
 
     return {
         "intro_page_count": intro_page_count,
@@ -6938,14 +6939,15 @@ def _render_combined_product_type_contents_page(
     """
     contents_page_count = len(product_type_contents_page_chunks(series_summaries))
     series_page_cursor = page_count_before_contents + contents_page_count
-    if series_summaries and series_page_cursor % 2 == 1:
-        series_page_cursor += 1
     for summary in series_summaries:
         page_count = int(summary.get("page_count") or 0)
+        summary["buffer_page"] = 0
+        if page_count and series_page_cursor % 2 == 0:
+            series_page_cursor += 1
+            summary["buffer_page"] = series_page_cursor
         summary["page_start"] = series_page_cursor + 1 if page_count else 0
         summary["page_end"] = series_page_cursor + page_count if page_count else 0
-        if page_count:
-            series_page_cursor += page_count
+        series_page_cursor += page_count
 
     series_names_html = build_product_type_series_names_html(product_type_pdf_series_names(product_type))
     series_groups_html = build_product_type_series_groups_html(product_type, series_summaries, include_page_ranges=True)
@@ -6976,12 +6978,7 @@ def generate_all_product_types_pdf(
     product_types: list[ProductType],
     progress_callback=None,
 ) -> Path:
-    """Build one catalogue by joining complete product-type PDF sections.
-
-    Product-type PDFs already contain the correctly rendered contents pages,
-    series pages, tabs, and separator pages.  Only their common front matter
-    is shared by the combined catalogue and should be emitted once.
-    """
+    """Share front matter and align each series in the final catalogue."""
     generation_token = _catalogue_invalidation_token()
     ordered_types = sorted(product_types, key=lambda item: (getattr(item, "sort_order", 0) or 0, item.id or 0))
     if not ordered_types:
@@ -7015,7 +7012,6 @@ def generate_all_product_types_pdf(
                 "series_summaries": series_summaries,
                 "series_paths": series_paths,
                 "intro_page_count": intro_page_count,
-                "series_start_index": intro_page_count + (1 if series_paths and intro_page_count % 2 == 1 else 0),
             }
         )
         if progress_callback:
@@ -7036,6 +7032,7 @@ def generate_all_product_types_pdf(
     for page in reader.pages[:shared_front_matter_count]:
         _normalise_combined_pdf_page(writer.add_page(page))
     current_page_count = len(writer.pages)
+    decorations = [{"tabs": []} for _ in range(current_page_count)]
     all_outline_children = []
     if shared_front_matter_count > 1:
         all_outline_children.append({"title": "Company information", "page": 1})
@@ -7048,22 +7045,21 @@ def generate_all_product_types_pdf(
             progress_callback(f"Appending product type {index} of {len(prepared)}: {product_type.label}", index, len(prepared))
 
         contents_page_count = len(product_type_contents_page_chunks(item["series_summaries"]))
-        product_type_front_matter_count = max(item["intro_page_count"] - contents_page_count, 0)
         section_start_page = current_page_count
-        source_series_cursor = item["intro_page_count"]
-        if item["series_paths"] and source_series_cursor % 2 == 1:
-            source_series_cursor += 1
-        for summary in item["series_summaries"]:
-            page_count = int(summary.get("page_count") or 0)
-            summary["page_start"] = source_series_cursor + 1 if page_count else 0
-            summary["page_end"] = source_series_cursor + page_count if page_count else 0
-            if page_count:
-                source_series_cursor += page_count
-        series_entries = build_product_type_series_outline_entries(
-            item["series_summaries"],
-            page_offset=section_start_page,
-            source_front_matter_count=product_type_front_matter_count,
+        # Re-render contents with global page numbers, then append the original
+        # series directly. Product-type alignment blanks cannot be reused here.
+        with tempfile.TemporaryDirectory(prefix="combined-contents-") as work:
+            intro_path, rendered_intro_count = _render_combined_product_type_contents_page(
+                product_type, item["series_summaries"], current_page_count, Path(work),
+            )
+            current_page_count += _append_pdf_page_slice(
+                writer, intro_path, rendered_intro_count - contents_page_count,
+            )
+        build_product_type_page_decorations(
+            {"intro_page_count": contents_page_count, "series_summaries": item["series_summaries"]},
+            decorations,
         )
+        series_entries = build_product_type_series_outline_entries(item["series_summaries"])
         all_outline_children.append(
             {
                 "title": product_type.label or product_type.key or "Product Type",
@@ -7071,11 +7067,19 @@ def generate_all_product_types_pdf(
                 "children": [{"title": "Contents", "page": section_start_page}, *series_entries],
             }
         )
-        current_page_count += _append_pdf_page_slice(
-            writer,
-            item["source_path"],
-            product_type_front_matter_count,
+        current_page_count = _append_product_type_series_pdfs(
+            writer, item["series_paths"], current_page_count,
         )
+
+    # Restore product-type tab groups and stamp global page numbers after assembly.
+    with tempfile.TemporaryDirectory(prefix="combined-stamp-") as work:
+        base_path = Path(work) / "base.pdf"
+        stamped_path = Path(work) / "stamped.pdf"
+        with base_path.open("wb") as handle:
+            writer.write(handle)
+        stamp_pdf_file(base_path, stamped_path, decorations)
+        writer = PdfWriter()
+        _append_pdf_pages(writer, stamped_path)
 
     add_pdf_outline_items(
         writer,

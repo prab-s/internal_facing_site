@@ -406,6 +406,9 @@
   .layout-diagram {
     min-width: 650px;
     scroll-margin-top: 7rem;
+    /* Group outlines extend past the final grid row; keep them and their
+       selection highlight inside the horizontal scroll container. */
+    padding-bottom: 0.75rem;
   }
   .column-headings,
   .diagram-board {
